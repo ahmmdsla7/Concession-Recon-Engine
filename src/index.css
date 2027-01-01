@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-amz-ink: #131921;
+  --color-amz-nav: #232F3E;
+  --color-amz-nav-hover: #37475A;
+  --color-amz-amber: #FF9900;
+  --color-amz-amber-soft: #FEBD69;
+  --color-amz-amber-dark: #E47911;
+  --color-amz-canvas: #EAEDED;
+  --color-amz-surface: #FFFFFF;
+  --color-amz-border: #D5D9D9;
+  --color-amz-text: #0F1111;
+  --color-amz-muted: #565959;
+  --color-amz-ok: #067D62;
+  --color-amz-warn: #C45500;
+  --color-amz-err: #B12704;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #EAEDED;
+    color: #0F1111;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #EAEDED;
+    color: #0F1111;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  input[type="checkbox"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid #FF9900;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ltr-cell {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}

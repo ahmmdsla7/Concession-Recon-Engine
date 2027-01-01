@@ -1,0 +1,276 @@
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import {
+  createDefaultConfig,
+  createEmptyRawConcession,
+  createEmptyRawOutbound,
+  DEFAULT_BRANCH,
+  normalizeBranchCode,
+  PRESET_BRANCHES,
+} from '../constants';
+import type {
+  BranchConfig,
+  BranchSnapshot,
+  BranchState,
+  RawConcessionStore,
+  RawOutboundStore,
+  ReconOutput,
+} from '../types';
+
+const DB_NAME = 'concession-recon-engine-db';
+const DB_VERSION = 1;
+
+interface AppMeta {
+  branches: string[];
+  activeBranch: string;
+}
+
+interface ReconDB extends DBSchema {
+  meta: {
+    key: string;
+    value: AppMeta;
+  };
+  branchConfig: {
+    key: string;
+    value: BranchConfig;
+  };
+  branchRawConcession: {
+    key: string;
+    value: RawConcessionStore;
+  };
+  branchRawOutbound: {
+    key: string;
+    value: RawOutboundStore;
+  };
+  branchOutput: {
+    key: string;
+    value: ReconOutput | null;
+  };
+}
+
+let dbPromise: Promise<IDBPDatabase<ReconDB>> | null = null;
+
+function getDB(): Promise<IDBPDatabase<ReconDB>> {
+  if (!dbPromise) {
+    dbPromise = openDB<ReconDB>(DB_NAME, DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+        if (!db.objectStoreNames.contains('branchConfig')) db.createObjectStore('branchConfig');
+        if (!db.objectStoreNames.contains('branchRawConcession')) {
+          db.createObjectStore('branchRawConcession');
+        }
+        if (!db.objectStoreNames.contains('branchRawOutbound')) {
+          db.createObjectStore('branchRawOutbound');
+        }
+        if (!db.objectStoreNames.contains('branchOutput')) db.createObjectStore('branchOutput');
+      },
+    });
+  }
+  return dbPromise;
+}
+
+export async function loadAppMeta(): Promise<AppMeta> {
+  const db = await getDB();
+  const saved = await db.get('meta', 'app');
+  if (saved && Array.isArray(saved.branches) && saved.branches.length > 0) {
+    const merged = Array.from(new Set([...PRESET_BRANCHES, ...saved.branches.map(normalizeBranchCode)]));
+    const active = merged.includes(normalizeBranchCode(saved.activeBranch))
+      ? normalizeBranchCode(saved.activeBranch)
+      : DEFAULT_BRANCH;
+    return { branches: merged, activeBranch: active };
+  }
+  const initial: AppMeta = {
+    branches: [...PRESET_BRANCHES],
+    activeBranch: DEFAULT_BRANCH,
+  };
+  await db.put('meta', initial, 'app');
+  return initial;
+}
+
+export async function saveAppMeta(meta: AppMeta): Promise<void> {
+  const db = await getDB();
+  await db.put('meta', meta, 'app');
+}
+
+export async function loadBranchState(branchCode: string): Promise<BranchState> {
+  const branch = normalizeBranchCode(branchCode);
+  const db = await getDB();
+  const [config, rawConcession, rawOutbound, output] = await Promise.all([
+    db.get('branchConfig', branch),
+    db.get('branchRawConcession', branch),
+    db.get('branchRawOutbound', branch),
+    db.get('branchOutput', branch),
+  ]);
+
+  const defaults = createDefaultConfig();
+  return {
+    branch,
+    config: config
+      ? {
+          ...defaults,
+          ...config,
+          enabledReasons: Array.isArray(config.enabledReasons)
+            ? config.enabledReasons
+            : defaults.enabledReasons,
+          customReasons: Array.isArray(config.customReasons) ? config.customReasons : [],
+          selectedDays: Array.isArray(config.selectedDays) ? config.selectedDays : [],
+        }
+      : defaults,
+    rawConcession: rawConcession ?? createEmptyRawConcession(),
+    rawOutbound: rawOutbound ?? createEmptyRawOutbound(),
+    output: output ?? null,
+  };
+}
+
+export async function saveBranchConfig(branchCode: string, config: BranchConfig): Promise<void> {
+  const db = await getDB();
+  await db.put('branchConfig', config, normalizeBranchCode(branchCode));
+}
+
+export async function saveBranchRawConcession(
+  branchCode: string,
+  store: RawConcessionStore,
+): Promise<void> {
+  const db = await getDB();
+  await db.put('branchRawConcession', store, normalizeBranchCode(branchCode));
+}
+
+export async function saveBranchRawOutbound(
+  branchCode: string,
+  store: RawOutboundStore,
+): Promise<void> {
+  const db = await getDB();
+  await db.put('branchRawOutbound', store, normalizeBranchCode(branchCode));
+}
+
+export async function saveBranchOutput(
+  branchCode: string,
+  output: ReconOutput | null,
+): Promise<void> {
+  const db = await getDB();
+  await db.put('branchOutput', output, normalizeBranchCode(branchCode));
+}
+
+export async function clearBranchOutput(branchCode: string): Promise<void> {
+  await saveBranchOutput(branchCode, null);
+}
+
+export async function clearBranchRaw(branchCode: string): Promise<void> {
+  const branch = normalizeBranchCode(branchCode);
+  const db = await getDB();
+  const tx = db.transaction(['branchRawConcession', 'branchRawOutbound'], 'readwrite');
+  await Promise.all([
+    tx.objectStore('branchRawConcession').put(createEmptyRawConcession(), branch),
+    tx.objectStore('branchRawOutbound').put(createEmptyRawOutbound(), branch),
+    tx.done,
+  ]);
+}
+
+export async function clearBranchAll(branchCode: string): Promise<void> {
+  const branch = normalizeBranchCode(branchCode);
+  const db = await getDB();
+  const tx = db.transaction(
+    ['branchRawConcession', 'branchRawOutbound', 'branchOutput'],
+    'readwrite',
+  );
+  await Promise.all([
+    tx.objectStore('branchRawConcession').put(createEmptyRawConcession(), branch),
+    tx.objectStore('branchRawOutbound').put(createEmptyRawOutbound(), branch),
+    tx.objectStore('branchOutput').put(null, branch),
+    tx.done,
+  ]);
+}
+
+export async function saveFullBranchState(state: BranchState): Promise<void> {
+  const branch = normalizeBranchCode(state.branch);
+  const db = await getDB();
+  const tx = db.transaction(
+    ['branchConfig', 'branchRawConcession', 'branchRawOutbound', 'branchOutput'],
+    'readwrite',
+  );
+  await Promise.all([
+    tx.objectStore('branchConfig').put(state.config, branch),
+    tx.objectStore('branchRawConcession').put(state.rawConcession, branch),
+    tx.objectStore('branchRawOutbound').put(state.rawOutbound, branch),
+    tx.objectStore('branchOutput').put(state.output, branch),
+    tx.done,
+  ]);
+}
+
+export function buildBranchSnapshot(state: BranchState): BranchSnapshot {
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    branch: state.branch,
+    config: state.config,
+    rawConcession: state.rawConcession,
+    rawOutbound: state.rawOutbound,
+    output: state.output,
+  };
+}
+
+export function parseAndValidateSnapshot(rawJson: string): BranchSnapshot {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('ملف JSON غير صالح ولا يمكن قراءته.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('بنية ملف النسخة الاحتياطية غير صحيحة.');
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if (obj.schemaVersion !== 1 || typeof obj.branch !== 'string') {
+    throw new Error('إصدار النسخة الاحتياطية غير مدعوم أو يفتقد رمز الفرع.');
+  }
+
+  const branch = normalizeBranchCode(obj.branch);
+  if (!branch) {
+    throw new Error('رمز الفرع داخل النسخة الاحتياطية غير صالح.');
+  }
+
+  const defaults = createDefaultConfig();
+  const rawCfg = (obj.config && typeof obj.config === 'object' ? obj.config : {}) as Partial<BranchConfig>;
+
+  const rawConc =
+    obj.rawConcession && typeof obj.rawConcession === 'object'
+      ? (obj.rawConcession as RawConcessionStore)
+      : createEmptyRawConcession();
+
+  const rawOut =
+    obj.rawOutbound && typeof obj.rawOutbound === 'object'
+      ? (obj.rawOutbound as RawOutboundStore)
+      : createEmptyRawOutbound();
+
+  if (!Array.isArray(rawConc.rows) || !Array.isArray(rawOut.rows)) {
+    throw new Error('بيانات الصفوف داخل النسخة الاحتياطية تالفة.');
+  }
+
+  return {
+    schemaVersion: 1,
+    exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
+    branch,
+    config: {
+      ...defaults,
+      ...rawCfg,
+      enabledReasons: Array.isArray(rawCfg.enabledReasons)
+        ? rawCfg.enabledReasons.map(String)
+        : defaults.enabledReasons,
+      customReasons: Array.isArray(rawCfg.customReasons) ? rawCfg.customReasons.map(String) : [],
+      selectedDays: Array.isArray(rawCfg.selectedDays) ? rawCfg.selectedDays.map(String) : [],
+    },
+    rawConcession: {
+      rows: rawConc.rows,
+      statsHistory: Array.isArray(rawConc.statsHistory) ? rawConc.statsHistory : [],
+      updatedAt: typeof rawConc.updatedAt === 'string' ? rawConc.updatedAt : '',
+    },
+    rawOutbound: {
+      rows: rawOut.rows,
+      canonicalHeaders: Array.isArray(rawOut.canonicalHeaders) ? rawOut.canonicalHeaders : [],
+      statsHistory: Array.isArray(rawOut.statsHistory) ? rawOut.statsHistory : [],
+      updatedAt: typeof rawOut.updatedAt === 'string' ? rawOut.updatedAt : '',
+    },
+    output: (obj.output as ReconOutput | null) ?? null,
+  };
+}

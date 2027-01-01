@@ -1,0 +1,210 @@
+export type StepId = 'import' | 'control' | 'results';
+
+export type FileKind = 'concession' | 'outbound';
+
+export type OutputTab = 'validation' | 'builder';
+
+export interface BranchConfig {
+  sortDescending: boolean;
+  pickOffsetSeconds: number;
+  daysPickerLimit: number;
+  /** Enabled reason strings (matched after normalization). */
+  enabledReasons: string[];
+  /** Optional custom reasons added by the operator beyond the 33 built-in items. */
+  customReasons: string[];
+  /** 'ALL' or explicit array of selected ISO dates (YYYY-MM-DD). */
+  selectedDaysMode: 'ALL' | 'CUSTOM';
+  selectedDays: string[];
+  /** Include header row when copying TSV. */
+  copyWithHeaders: boolean;
+}
+
+export interface ConcessionRow {
+  /** Normalized fingerprint for identical-row deduplication. */
+  fingerprint: string;
+  warehouseId: string;
+  /** ISO date YYYY-MM-DD in Africa/Cairo context. */
+  shipIso: string;
+  /** Display date "MMM dd, yyyy". */
+  shipDay: string;
+  orderId: string;
+  asin: string;
+  product: string;
+  concessionReason: string;
+  picker: string;
+  quantity: string;
+  /** Source file name for traceability. */
+  sourceFile: string;
+}
+
+export interface OutboundRow {
+  /** Composite key: warehouse|timestamp(0..19)|location|asin|referenceIdValue(lowercase). */
+  dedupKey: string;
+  warehouse: string;
+  process: string;
+  /** Literal "YYYY-MM-DD HH:MM:SS". */
+  timestamp: string;
+  location: string;
+  asin: string;
+  referenceIdType: string;
+  referenceIdValue: string;
+  picker: string;
+  /** Explicit outbound column value if present in source, else literal timestamp. */
+  outboundValue: string;
+  quantity: string;
+  sourceFile: string;
+}
+
+export interface ConcessionImportStats {
+  kept: number;
+  skippedWh: number;
+  skippedOld: number;
+  skippedDup: number;
+}
+
+export interface OutboundImportStats {
+  kept: number;
+  skippedWh: number;
+  skippedProc: number;
+  skippedDup: number;
+}
+
+export interface ImportLogEntry {
+  id: string;
+  kind: FileKind;
+  fileNames: string[];
+  importedAt: string;
+  stats: ConcessionImportStats | OutboundImportStats;
+}
+
+export interface RawConcessionStore {
+  rows: ConcessionRow[];
+  statsHistory: ImportLogEntry[];
+  updatedAt: string;
+}
+
+export interface RawOutboundStore {
+  rows: OutboundRow[];
+  canonicalHeaders: string[];
+  statsHistory: ImportLogEntry[];
+  updatedAt: string;
+}
+
+export interface ReadyValidationRow {
+  date: string;
+  orderId: string;
+  asin: string;
+  product: string;
+  concessionReason: string;
+  picker: string;
+  /** Internal metadata for filtering/sorting (not exported in TSV/CSV/XLSX). */
+  matched: boolean;
+  shipIso: string;
+  daySortTs: number;
+  pickSec: number;
+}
+
+export interface ReadyBuilderRow {
+  date: string;
+  orderId: string;
+  asin: string;
+  product: string;
+  picker: string;
+  outbound: string;
+  pickTimestamp: string;
+  pickLocation: string;
+  quantity: string;
+  /** Internal metadata for filtering/sorting (not exported in TSV/CSV/XLSX). */
+  matched: boolean;
+  matchScore: number;
+  shipIso: string;
+  daySortTs: number;
+  pickSec: number;
+}
+
+export interface ReconSummary {
+  totalUniqueOrders: number;
+  matchedOutbound: number;
+  missingOutbound: number;
+  skippedMissingKey: number;
+  filteredOutDays: number;
+  filteredOutReasons: number;
+  dedupedOrders: number;
+  selectedDaysLabel: string;
+  runAt: string;
+  durationMs: number;
+  branch: string;
+}
+
+export interface ReconOutput {
+  validation: ReadyValidationRow[];
+  builder: ReadyBuilderRow[];
+  summary: ReconSummary;
+}
+
+export interface BranchState {
+  branch: string;
+  config: BranchConfig;
+  rawConcession: RawConcessionStore;
+  rawOutbound: RawOutboundStore;
+  output: ReconOutput | null;
+}
+
+export interface BranchSnapshot {
+  schemaVersion: 1;
+  exportedAt: string;
+  branch: string;
+  config: BranchConfig;
+  rawConcession: RawConcessionStore;
+  rawOutbound: RawOutboundStore;
+  output: ReconOutput | null;
+}
+
+export interface DayOption {
+  iso: string;
+  display: string;
+  count: number;
+}
+
+export interface FilePayload {
+  name: string;
+  buffer: ArrayBuffer;
+  kindOverride?: FileKind;
+}
+
+export type WorkerRequest =
+  | {
+      id: string;
+      type: 'import';
+      branch: string;
+      daysPickerLimit: number;
+      files: FilePayload[];
+      existingConcessions: ConcessionRow[];
+      existingOutbounds: OutboundRow[];
+      existingOutboundHeaders: string[];
+    }
+  | {
+      id: string;
+      type: 'reconcile';
+      branch: string;
+      config: BranchConfig;
+      concessions: ConcessionRow[];
+      outbounds: OutboundRow[];
+    };
+
+export interface ImportWorkerResult {
+  concessions: ConcessionRow[];
+  outbounds: OutboundRow[];
+  outboundHeaders: string[];
+  concessionStats: ConcessionImportStats | null;
+  outboundStats: OutboundImportStats | null;
+  concessionFiles: string[];
+  outboundFiles: string[];
+  warnings: string[];
+}
+
+export type WorkerResponse =
+  | { id: string; type: 'progress'; percent: number; message: string }
+  | { id: string; type: 'import-done'; result: ImportWorkerResult }
+  | { id: string; type: 'reconcile-done'; result: ReconOutput }
+  | { id: string; type: 'error'; message: string };
