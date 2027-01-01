@@ -27,6 +27,7 @@ import { detectUnknownReasons, extractLatestDays } from './lib/parsers';
 import { createSampleFilePayloads, downloadSampleFixtures } from './lib/sampleData';
 import { createEmptyBranchStats, mergeIntoStatsLedger } from './lib/stats';
 import {
+  clearAllWorkingData,
   clearBranchAll,
   clearBranchOutput,
   clearBranchRaw,
@@ -35,9 +36,6 @@ import {
   loadBranchState,
   saveAppMeta,
   saveBranchConfig,
-  saveBranchOutput,
-  saveBranchRawConcession,
-  saveBranchRawOutbound,
   saveBranchStats,
   saveFullBranchState,
 } from './lib/storage';
@@ -119,10 +117,17 @@ export function App() {
     async function init() {
       try {
         const meta = await loadAppMeta();
+        // Load once first so any legacy raw rows seed branchStats before wiping temp caches
         const state = await loadBranchState(meta.activeBranch);
+        await clearAllWorkingData();
         if (!cancelled) {
           setBranches(meta.branches);
-          setBranchState(state);
+          setBranchState({
+            ...state,
+            rawConcession: createEmptyRawConcession(),
+            rawOutbound: createEmptyRawOutbound(),
+            output: null,
+          });
         }
       } catch (err) {
         if (!cancelled) {
@@ -304,10 +309,7 @@ export function App() {
           );
           nextStats = merged.store;
           statsAdded = merged.added;
-          await Promise.all([
-            saveBranchRawConcession(branchState.branch, nextConcession),
-            saveBranchStats(branchState.branch, nextStats),
-          ]);
+          await saveBranchStats(branchState.branch, nextStats);
         }
 
         if (res.outboundStats) {
@@ -324,7 +326,6 @@ export function App() {
             statsHistory: [entry, ...branchState.rawOutbound.statsHistory].slice(0, 25),
             updatedAt: nowIso,
           };
-          await saveBranchRawOutbound(branchState.branch, nextOutbound);
         }
 
         if (res.warnings.length > 0) {
@@ -345,7 +346,6 @@ export function App() {
             },
             (percent, message) => setProgress({ percent, message }),
           );
-          await saveBranchOutput(branchState.branch, output);
           setBranchState((prev) => ({
             ...prev,
             rawConcession: nextConcession,
@@ -445,7 +445,6 @@ export function App() {
         },
         (percent, message) => setProgress({ percent, message }),
       );
-      await saveBranchOutput(branchState.branch, output);
       setBranchState((prev) => ({ ...prev, output }));
       setMissingOnly(false);
       const { totalUniqueOrders, matchedOutbound, missingOutbound } = output.summary;

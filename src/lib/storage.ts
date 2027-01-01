@@ -237,6 +237,21 @@ export async function clearBranchStats(branchCode: string): Promise<void> {
   await saveBranchStats(branchCode, createEmptyBranchStats());
 }
 
+/** Clears temporary working files & outputs across all branches while keeping meta, config, and lifetime stats. */
+export async function clearAllWorkingData(): Promise<void> {
+  const db = await getDB();
+  const tx = db.transaction(
+    ['branchRawConcession', 'branchRawOutbound', 'branchOutput'],
+    'readwrite',
+  );
+  await Promise.all([
+    tx.objectStore('branchRawConcession').clear(),
+    tx.objectStore('branchRawOutbound').clear(),
+    tx.objectStore('branchOutput').clear(),
+    tx.done,
+  ]);
+}
+
 export async function saveFullBranchState(state: BranchState): Promise<void> {
   const branch = normalizeBranchCode(state.branch);
   const db = await getDB();
