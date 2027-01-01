@@ -908,11 +908,8 @@ export function App() {
               output={branchState.output}
               copyWithHeaders={branchState.config.copyWithHeaders}
               missingOnly={missingOnly}
-              busy={busy}
               hasRawFiles={concCount > 0}
               onChangeMissingOnly={setMissingOnly}
-              onTriggerUpload={() => fileInputRef.current?.click()}
-              onLoadSample={handleLoadSample}
               onNotifyCopy={(text) => showToast('success', text)}
             />
           </>

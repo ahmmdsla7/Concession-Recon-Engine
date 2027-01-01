@@ -10,7 +10,6 @@ import {
   Download,
   FileSpreadsheet,
   Search,
-  Upload,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -33,11 +32,8 @@ interface ResultsStepProps {
   output: ReconOutput | null;
   copyWithHeaders: boolean;
   missingOnly: boolean;
-  busy: boolean;
   hasRawFiles: boolean;
   onChangeMissingOnly: (val: boolean) => void;
-  onTriggerUpload: () => void;
-  onLoadSample: () => void;
   onNotifyCopy: (text: string) => void;
 }
 
@@ -124,11 +120,8 @@ export function ResultsStep({
   output,
   copyWithHeaders,
   missingOnly,
-  busy,
   hasRawFiles,
   onChangeMissingOnly,
-  onTriggerUpload,
-  onLoadSample,
   onNotifyCopy,
 }: ResultsStepProps) {
   const { t } = useI18n();
@@ -329,7 +322,7 @@ export function ResultsStep({
 
   if (!output) {
     return (
-      <section className="card-surface rounded-lg px-6 py-16 text-center">
+      <section className="card-surface rounded-lg px-6 py-20 text-center">
         <div className="mx-auto w-11 h-11 rounded-lg bg-[#F4F6F8] border border-[#E2E6EA] flex items-center justify-center mb-3.5">
           <FileSpreadsheet className="w-5 h-5 text-[#565959]" aria-hidden="true" />
         </div>
@@ -338,38 +331,17 @@ export function ResultsStep({
             ? t('Files ready to reconcile', 'الملفات جاهزة للمطابقة')
             : t('No results yet', 'لا توجد نتائج بعد')}
         </h2>
-        <p className="text-xs sm:text-[13px] text-[#565959] max-w-md mx-auto mb-5">
+        <p className="text-xs sm:text-[13px] text-[#565959] max-w-md mx-auto">
           {hasRawFiles
             ? t(
-                'Pick the days you need above and press Run (or Ctrl+Enter) to generate Ready_Builder and Ready_Validation.',
-                'اختر الأيام المطلوبة بالأعلى ثم اضغط تشغيل (أو Ctrl+Enter) لاستخراج جدولي Ready_Builder و Ready_Validation.',
+                'Pick the days you need above and press Run (or Ctrl+Enter).',
+                'اختر الأيام المطلوبة بالأعلى ثم اضغط تشغيل (أو Ctrl+Enter).',
               )
             : t(
-                'Drop your Concession and Outbound spreadsheets above, or try a realistic sample using your branch roster.',
-                'اسحب ملفات Concession و Outbound بالأعلى، أو جرّب بيانات واقعية بأسماء فريق الفرع.',
+                'Upload your Concession and Outbound files above, then click Run.',
+                'ارفع ملفات Concession و Outbound بالأعلى ثم اضغط تشغيل.',
               )}
         </p>
-        {!hasRawFiles && (
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onTriggerUpload}
-              className="h-9 px-4 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs sm:text-[13px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-50"
-            >
-              <Upload className="w-4 h-4 text-[#565959]" aria-hidden="true" />
-              <span>{t('Upload files', 'رفع ملفات')}</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onLoadSample}
-              className="h-9 px-4 rounded-md bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] text-xs sm:text-[13px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
-            >
-              <span>{t('Load sample', 'تجربة البيانات')}</span>
-            </button>
-          </div>
-        )}
       </section>
     );
   }
