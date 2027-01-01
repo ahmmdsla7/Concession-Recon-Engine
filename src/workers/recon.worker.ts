@@ -67,7 +67,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         warnings.push(...res.warnings);
       }
 
-      post({ id: req.id, type: 'progress', percent: 100, message: 'اكتمل تحليل الملفات' });
+      post({ id: req.id, type: 'progress', percent: 100, message: 'File parsing complete' });
       post({
         id: req.id,
         type: 'import-done',
@@ -98,7 +98,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       post({ id: req.id, type: 'reconcile-done', result: output });
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'حدث خطأ غير متوقع أثناء المعالجة.';
+    const message = err instanceof Error ? err.message : 'Unexpected error while processing.';
     post({ id: req.id, type: 'error', message });
   }
 };

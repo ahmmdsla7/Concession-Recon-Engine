@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { READY_BUILDER_HEADERS, READY_VALIDATION_HEADERS } from '../constants';
+import { useI18n } from '../i18n';
+import { extractOutboundDateOnly } from '../lib/dateUtils';
 import {
   builderToMatrix,
   copyTextToClipboard,
@@ -19,7 +21,6 @@ import {
   matrixToTsv,
   validationToMatrix,
 } from '../lib/exporter';
-import { extractOutboundDateOnly } from '../lib/dateUtils';
 import type { OutputTab, ReconOutput } from '../types';
 
 interface ResultsStepProps {
@@ -51,6 +52,7 @@ export function ResultsStep({
   onRunRecon,
   onGoImport,
 }: ResultsStepProps) {
+  const { t, isRtl } = useI18n();
   const [activeTab, setActiveTab] = useState<OutputTab>('builder');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -112,7 +114,14 @@ export function ResultsStep({
     const ok = await copyTextToClipboard(tsv);
     const rowCount =
       activeTab === 'validation' ? filteredValidation.length : filteredBuilder.length;
-    setCopyFeedback(ok ? `تم نسخ ${rowCount.toLocaleString('en-US')} صف (TSV)` : 'تعذر النسخ إلى الحافظة');
+    setCopyFeedback(
+      ok
+        ? t(
+            `Copied ${rowCount.toLocaleString('en-US')} rows (TSV)`,
+            `تم نسخ ${rowCount.toLocaleString('en-US')} صف (TSV)`,
+          )
+        : t('Clipboard copy failed', 'تعذر النسخ إلى الحافظة'),
+    );
     setTimeout(() => setCopyFeedback(null), 2600);
   }
 
@@ -131,27 +140,38 @@ export function ResultsStep({
     downloadCombinedWorkbook(output, branch);
   }
 
+  const daysLabel =
+    output?.summary.selectedDaysLabel === 'ALL'
+      ? t('All days (ALL)', 'جميع الأيام (ALL)')
+      : output?.summary.selectedDaysLabel === 'NONE'
+        ? t('No days selected', 'لم يتم اختيار أيام')
+        : output?.summary.selectedDaysLabel ?? '';
+
   return (
     <div className="space-y-5">
       {/* Heading */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-[#0F1111]">
-            3. النتائج والنسخ والتصدير —{' '}
+            {t('3. Results, Copy & Export —', '3. النتائج والنسخ والتصدير —')}{' '}
             <span className="font-mono" dir="ltr">
               {branch}
             </span>
           </h1>
           <p className="text-sm text-[#565959] mt-0.5">
-            تصدير مباشر بصيغة <span className="font-mono text-[#0F1111]">TSV</span> (تواريخ{' '}
+            {t('One-click TSV copy', 'تصدير مباشر بصيغة TSV')} (
             <span className="font-mono text-[#0F1111]" dir="ltr">
-              MMM dd, yyyy
-            </span>{' '}
-            و <span className="font-mono text-[#0F1111]">Pick Timestamp</span> بصيغة{' '}
-            <span className="font-mono text-[#0F1111]" dir="ltr">
-              HH:MM:SS
+              Date: MMM dd, yyyy
             </span>
-            ) أو ملفات <span className="font-mono text-[#0F1111]">CSV / XLSX</span>.
+            {' · '}
+            <span className="font-mono text-[#0F1111]" dir="ltr">
+              Outbound: MMMM dd, yyyy
+            </span>
+            {' · '}
+            <span className="font-mono text-[#0F1111]" dir="ltr">
+              Pick Timestamp: HH:MM:SS
+            </span>
+            ) {t('or download CSV / XLSX.', 'أو ملفات CSV / XLSX.')}
           </p>
         </div>
 
@@ -162,7 +182,7 @@ export function ResultsStep({
           className="h-9 px-4 rounded bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] disabled:opacity-50 text-[#0F1111] text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
         >
           <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
-          <span>إعادة تشغيل المطابقة</span>
+          <span>{t('Re-run Reconciliation', 'إعادة تشغيل المطابقة')}</span>
         </button>
       </div>
 
@@ -190,11 +210,19 @@ export function ResultsStep({
       {/* Empty State */}
       {!output ? (
         <section className="bg-white border border-[#D5D9D9] rounded-md px-6 py-16 text-center space-y-3">
-          <h2 className="text-base font-semibold text-[#0F1111]">لا توجد نتائج مطابقة بعد</h2>
+          <h2 className="text-base font-semibold text-[#0F1111]">
+            {t('No reconciliation results yet', 'لا توجد نتائج مطابقة بعد')}
+          </h2>
           <p className="text-sm text-[#565959] max-w-md mx-auto">
             {hasRawConcession
-              ? 'اضغط على تشغيل المطابقة لتوليد جدولي Ready_Validation و Ready_Builder وفق الإعدادات المحددة.'
-              : 'ابدأ باستيراد ملفات Concession و Outbound في الخطوة الأولى.'}
+              ? t(
+                  'Run reconciliation to generate Ready_Validation and Ready_Builder tables using your active settings.',
+                  'اضغط على تشغيل المطابقة لتوليد جدولي Ready_Validation و Ready_Builder وفق الإعدادات المحددة.',
+                )
+              : t(
+                  'Start by importing Concession and Outbound files in Step 1.',
+                  'ابدأ باستيراد ملفات Concession و Outbound في الخطوة الأولى.',
+                )}
           </p>
           <div className="pt-2">
             {hasRawConcession ? (
@@ -205,7 +233,7 @@ export function ResultsStep({
                 className="h-10 px-5 rounded bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] text-sm font-semibold inline-flex items-center gap-2 transition-colors"
               >
                 <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-                تشغيل المطابقة الآن
+                {t('Run Reconciliation', 'تشغيل المطابقة الآن')}
               </button>
             ) : (
               <button
@@ -213,30 +241,36 @@ export function ResultsStep({
                 onClick={onGoImport}
                 className="h-10 px-5 rounded bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] text-sm font-semibold inline-flex items-center gap-2 transition-colors"
               >
-                الانتقال إلى استيراد الملفات
+                {t('Go to Import Files', 'الانتقال إلى استيراد الملفات')}
               </button>
             )}
           </div>
         </section>
       ) : (
         <>
-          {/* Summary Strip (Unified panel, hairline dividers) */}
+          {/* Summary Strip */}
           <section className="bg-white border border-[#D5D9D9] rounded-md overflow-hidden">
-            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-x-reverse divide-[#D5D9D9]">
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x rtl:divide-x-reverse divide-[#D5D9D9]">
               <div className="px-5 py-4">
-                <div className="text-xs text-[#565959]">إجمالي الطلبات الفريدة</div>
+                <div className="text-xs text-[#565959]">
+                  {t('Total Unique Orders', 'إجمالي الطلبات الفريدة')}
+                </div>
                 <div className="mt-1 text-2xl font-bold tabular-nums text-[#0F1111]" dir="ltr">
                   {output.summary.totalUniqueOrders.toLocaleString('en-US')}
                 </div>
               </div>
               <div className="px-5 py-4">
-                <div className="text-xs text-[#565959]">مطابق مع Outbound</div>
+                <div className="text-xs text-[#565959]">
+                  {t('Matched Outbound', 'مطابق مع Outbound')}
+                </div>
                 <div className="mt-1 text-2xl font-bold tabular-nums text-[#067D62]" dir="ltr">
                   {output.summary.matchedOutbound.toLocaleString('en-US')}
                 </div>
               </div>
               <div className="px-5 py-4">
-                <div className="text-xs text-[#565959]">مفقود في Outbound</div>
+                <div className="text-xs text-[#565959]">
+                  {t('Missing Outbound', 'مفقود في Outbound')}
+                </div>
                 <div
                   className={`mt-1 text-2xl font-bold tabular-nums ${
                     output.summary.missingOutbound > 0 ? 'text-[#B12704]' : 'text-[#0F1111]'
@@ -247,7 +281,7 @@ export function ResultsStep({
                 </div>
               </div>
               <div className="px-5 py-4">
-                <div className="text-xs text-[#565959]">نسبة المطابقة</div>
+                <div className="text-xs text-[#565959]">{t('Match Rate', 'نسبة المطابقة')}</div>
                 <div className="mt-1 text-2xl font-bold tabular-nums text-[#0F1111]" dir="ltr">
                   {output.summary.totalUniqueOrders > 0
                     ? `${(
@@ -261,33 +295,33 @@ export function ResultsStep({
 
             <div className="px-5 py-2.5 bg-[#F7F8F8] border-t border-[#D5D9D9] text-xs text-[#565959] flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span>
-                الأيام:{' '}
+                {t('Days:', 'الأيام:')}{' '}
                 <span className="text-[#0F1111]" dir="ltr">
-                  {output.summary.selectedDaysLabel}
+                  {daysLabel}
                 </span>
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                مكرر <span className="font-mono">Order ID</span>:{' '}
+                {t('Deduped', 'مكرر')} <span className="font-mono">Order ID</span>:{' '}
                 <span className="text-[#0F1111] tabular-nums">{output.summary.dedupedOrders}</span>
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                مستبعد بالسبب:{' '}
+                {t('Excluded by reason:', 'مستبعد بالسبب:')}{' '}
                 <span className="text-[#0F1111] tabular-nums">
                   {output.summary.filteredOutReasons}
                 </span>
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                مستبعد بالتاريخ:{' '}
+                {t('Excluded by day:', 'مستبعد بالتاريخ:')}{' '}
                 <span className="text-[#0F1111] tabular-nums">
                   {output.summary.filteredOutDays}
                 </span>
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                ناقص المفتاح:{' '}
+                {t('Missing key:', 'ناقص المفتاح:')}{' '}
                 <span className="text-[#0F1111] tabular-nums">
                   {output.summary.skippedMissingKey}
                 </span>
@@ -301,10 +335,9 @@ export function ResultsStep({
 
           {/* Table & Export Workspace */}
           <section className="bg-white border border-[#D5D9D9] rounded-md overflow-hidden">
-            {/* Toolbar Row 1: Tabs + Missing Filter + Export Buttons */}
+            {/* Toolbar Row 1 */}
             <div className="px-4 py-3 border-b border-[#D5D9D9] flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
-                {/* Output Sheet Tabs */}
                 <div className="inline-flex items-center p-0.5 bg-[#EAEDED] rounded text-xs sm:text-sm">
                   <button
                     type="button"
@@ -330,7 +363,6 @@ export function ResultsStep({
                   </button>
                 </div>
 
-                {/* Missing Filter */}
                 <div className="inline-flex items-center p-0.5 bg-[#EAEDED] rounded text-xs">
                   <button
                     type="button"
@@ -341,7 +373,7 @@ export function ResultsStep({
                         : 'text-[#565959] hover:text-[#0F1111]'
                     }`}
                   >
-                    الكل ({output.summary.totalUniqueOrders})
+                    {t('All', 'الكل')} ({output.summary.totalUniqueOrders})
                   </button>
                   <button
                     type="button"
@@ -352,12 +384,11 @@ export function ResultsStep({
                         : 'text-[#565959] hover:text-[#0F1111]'
                     }`}
                   >
-                    المفقود فقط ({output.summary.missingOutbound})
+                    {t('Missing only', 'المفقود فقط')} ({output.summary.missingOutbound})
                   </button>
                 </div>
               </div>
 
-              {/* Copy & Download Actions */}
               <div className="flex flex-wrap items-center gap-2">
                 <label className="inline-flex items-center gap-1.5 text-xs text-[#565959] cursor-pointer select-none px-1">
                   <input
@@ -366,7 +397,7 @@ export function ResultsStep({
                     onChange={(e) => onChangeCopyWithHeaders(e.target.checked)}
                     className="w-3.5 h-3.5 accent-[#232F3E]"
                   />
-                  <span>مع العناوين</span>
+                  <span>{t('Include headers', 'مع العناوين')}</span>
                 </label>
 
                 <button
@@ -383,7 +414,7 @@ export function ResultsStep({
                   ) : (
                     <>
                       <Copy className="w-4 h-4" aria-hidden="true" />
-                      <span>نسخ TSV</span>
+                      <span>{t('Copy TSV', 'نسخ TSV')}</span>
                     </>
                   )}
                 </button>
@@ -414,35 +445,39 @@ export function ResultsStep({
                   className="h-9 px-3 rounded bg-[#232F3E] hover:bg-[#37475A] text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>الجدولان معاً</span>
+                  <span>{t('Both Sheets', 'الجدولان معاً')}</span>
                 </button>
               </div>
             </div>
 
-            {/* Toolbar Row 2: Search & Row Counter */}
+            {/* Toolbar Row 2 */}
             <div className="px-4 py-2.5 bg-[#F7F8F8] border-b border-[#D5D9D9] flex flex-wrap items-center justify-between gap-3">
               <div className="relative w-full sm:w-80">
                 <Search
-                  className="w-4 h-4 text-[#565959] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-4 h-4 text-[#565959] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="بحث بـ Order ID، ASIN، Product، Picker..."
-                  className="w-full h-8 pr-9 pl-3 text-xs bg-white border border-[#888C8C] rounded text-[#0F1111] placeholder:text-[#767676]"
+                  placeholder={t(
+                    'Search Order ID, ASIN, Product, Picker...',
+                    'بحث بـ Order ID، ASIN، Product، Picker...',
+                  )}
+                  className="w-full h-8 ps-9 pe-3 text-xs bg-white border border-[#888C8C] rounded text-[#0F1111] placeholder:text-[#767676]"
                 />
               </div>
 
               <div className="text-xs text-[#565959] tabular-nums">
-                عرض{' '}
+                {t('Showing', 'عرض')}{' '}
                 <strong className="text-[#0F1111]">
                   {totalFiltered === 0 ? 0 : startIdx + 1}–
                   {Math.min(startIdx + pageSize, totalFiltered)}
                 </strong>{' '}
-                من <strong className="text-[#0F1111]">{totalFiltered.toLocaleString('en-US')}</strong>{' '}
-                صف
+                {t('of', 'من')}{' '}
+                <strong className="text-[#0F1111]">{totalFiltered.toLocaleString('en-US')}</strong>{' '}
+                {t('rows', 'صف')}
               </div>
             </div>
 
@@ -459,7 +494,7 @@ export function ResultsStep({
                         <th
                           key={h}
                           className={`px-3 py-2.5 text-xs font-semibold whitespace-nowrap ${
-                            h === 'Product' ? 'text-right' : 'ltr-cell'
+                            h === 'Product' ? 'text-start' : 'ltr-cell'
                           }`}
                         >
                           {h}
@@ -494,16 +529,17 @@ export function ResultsStep({
                           {row.concessionReason}
                         </td>
                         <td className="px-3 py-2 font-mono text-xs ltr-cell whitespace-nowrap">
-                          {row.picker || (
-                            <span className="text-[#B12704] font-sans">غير مطابق</span>
-                          )}
+                          {row.picker || '—'}
                         </td>
                       </tr>
                     ))}
                     {pageValidation.length === 0 && (
                       <tr>
                         <td colSpan={7} className="px-4 py-10 text-center text-sm text-[#565959]">
-                          لا توجد صفوف مطابقة لمعايير التصفية الحالية.
+                          {t(
+                            'No rows match your current filters.',
+                            'لا توجد صفوف مطابقة لمعايير التصفية الحالية.',
+                          )}
                         </td>
                       </tr>
                     )}
@@ -520,7 +556,7 @@ export function ResultsStep({
                         <th
                           key={h}
                           className={`px-3 py-2.5 text-xs font-semibold whitespace-nowrap ${
-                            h === 'Product' ? 'text-right' : 'ltr-cell'
+                            h === 'Product' ? 'text-start' : 'ltr-cell'
                           }`}
                         >
                           {h}
@@ -558,7 +594,9 @@ export function ResultsStep({
                           {row.outbound ? (
                             extractOutboundDateOnly(row.outbound)
                           ) : (
-                            <span className="text-[#B12704] font-sans font-medium">مفقود</span>
+                            <span className="text-[#B12704] font-sans font-medium">
+                              {t('Missing', 'مفقود')}
+                            </span>
                           )}
                         </td>
                         <td className="px-3 py-2 font-mono text-xs font-semibold tabular-nums ltr-cell whitespace-nowrap text-[#0F1111]">
@@ -575,7 +613,10 @@ export function ResultsStep({
                     {pageBuilder.length === 0 && (
                       <tr>
                         <td colSpan={10} className="px-4 py-10 text-center text-sm text-[#565959]">
-                          لا توجد صفوف مطابقة لمعايير التصفية الحالية.
+                          {t(
+                            'No rows match your current filters.',
+                            'لا توجد صفوف مطابقة لمعايير التصفية الحالية.',
+                          )}
                         </td>
                       </tr>
                     )}
@@ -588,7 +629,7 @@ export function ResultsStep({
             {totalFiltered > 0 && (
               <div className="px-4 py-2.5 bg-[#F7F8F8] border-t border-[#D5D9D9] flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 text-[#565959]">
-                  <label htmlFor="page-size-select">عدد الصفوف:</label>
+                  <label htmlFor="page-size-select">{t('Rows per page:', 'عدد الصفوف:')}</label>
                   <select
                     id="page-size-select"
                     value={pageSize}
@@ -608,10 +649,10 @@ export function ResultsStep({
                     type="button"
                     disabled={safePage <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    aria-label="الصفحة السابقة"
+                    aria-label={t('Previous page', 'الصفحة السابقة')}
                     className="h-7 px-2 rounded bg-white border border-[#D5D9D9] hover:bg-[#EAEDED] disabled:opacity-40 inline-flex items-center"
                   >
-                    <ChevronRight className="w-4 h-4" />
+                    {isRtl ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
                   </button>
                   <span className="tabular-nums text-[#0F1111]">
                     {safePage} / {totalPages}
@@ -620,10 +661,10 @@ export function ResultsStep({
                     type="button"
                     disabled={safePage >= totalPages}
                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    aria-label="الصفحة التالية"
+                    aria-label={t('Next page', 'الصفحة التالية')}
                     className="h-7 px-2 rounded bg-white border border-[#D5D9D9] hover:bg-[#EAEDED] disabled:opacity-40 inline-flex items-center"
                   >
-                    <ChevronLeft className="w-4 h-4" />
+                    {isRtl ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                   </button>
                 </div>
               </div>

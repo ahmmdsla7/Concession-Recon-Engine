@@ -17,6 +17,8 @@ export interface BranchConfig {
   selectedDays: string[];
   /** Include header row when copying TSV. */
   copyWithHeaders: boolean;
+  /** Internal schema marker so legacy placeholder reason lists migrate to Code.gs exact list. */
+  reasonsSchemaVersion?: number;
 }
 
 export interface ConcessionRow {

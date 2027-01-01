@@ -6,6 +6,7 @@ import {
   DEFAULT_ENABLED_REASONS,
   normalizeReason,
 } from '../constants';
+import { useI18n } from '../i18n';
 import { subtractOffsetWrapMidnight } from '../lib/dateUtils';
 import { detectUnknownReasons, extractLatestDays } from '../lib/parsers';
 import type { BranchConfig, ConcessionRow } from '../types';
@@ -33,6 +34,7 @@ export function ControlStep({
   onRunRecon,
   onGoImport,
 }: ControlStepProps) {
+  const { t } = useI18n();
   const [reasonQuery, setReasonQuery] = useState('');
   const [newReason, setNewReason] = useState('');
 
@@ -74,11 +76,10 @@ export function ControlStep({
     if (current.has(iso)) current.delete(iso);
     else current.add(iso);
 
-    const nextList = Array.from(current);
     onUpdateConfig({
       ...config,
       selectedDaysMode: 'CUSTOM',
-      selectedDays: nextList,
+      selectedDays: Array.from(current),
     });
   }
 
@@ -148,12 +149,10 @@ export function ControlStep({
 
   function addAllUnknownReasons() {
     if (unknownReasons.length === 0) return;
-    const nextCustom = [...config.customReasons, ...unknownReasons];
-    const nextEnabled = [...config.enabledReasons, ...unknownReasons];
     onUpdateConfig({
       ...config,
-      customReasons: nextCustom,
-      enabledReasons: nextEnabled,
+      customReasons: [...config.customReasons, ...unknownReasons],
+      enabledReasons: [...config.enabledReasons, ...unknownReasons],
     });
   }
 
@@ -165,11 +164,11 @@ export function ControlStep({
 
   const runBlocker =
     rawConcessions.length === 0
-      ? 'استورد ملف Concession أولاً.'
+      ? t('Import a Concession file first.', 'استورد ملف Concession أولاً.')
       : config.enabledReasons.length === 0
-        ? 'فعّل سبباً واحداً على الأقل.'
+        ? t('Enable at least one reason.', 'فعّل سبباً واحداً على الأقل.')
         : config.selectedDaysMode === 'CUSTOM' && config.selectedDays.length === 0
-          ? 'اختر يوماً واحداً على الأقل أو فعّل ALL.'
+          ? t('Select at least one day or choose ALL.', 'اختر يوماً واحداً على الأقل أو فعّل ALL.')
           : null;
 
   const sampleWrapPreview = subtractOffsetWrapMidnight('00:00:04', config.pickOffsetSeconds);
@@ -180,14 +179,16 @@ export function ControlStep({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-[#0F1111]">
-            2. الإعدادات واختيار الأيام —{' '}
+            {t('2. Control & Pick Days —', '2. الإعدادات واختيار الأيام —')}{' '}
             <span className="font-mono" dir="ltr">
               {branch}
             </span>
           </h1>
           <p className="text-sm text-[#565959] mt-0.5">
-            إعدادات معزولة لهذا الفرع: <span className="tabular-nums">{rawConcessions.length}</span>{' '}
-            صف Concession · <span className="tabular-nums">{rawOutboundCount}</span> صف Outbound
+            {t(
+              `Isolated branch settings: ${rawConcessions.length} Concession rows · ${rawOutboundCount} Outbound rows`,
+              `إعدادات معزولة لهذا الفرع: ${rawConcessions.length} صف Concession · ${rawOutboundCount} صف Outbound`,
+            )}
           </p>
         </div>
 
@@ -200,22 +201,27 @@ export function ControlStep({
             className="h-10 px-5 rounded bg-[#FF9900] hover:bg-[#E47911] disabled:bg-[#D5D9D9] disabled:text-[#565959] text-[#0F1111] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
           >
             <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-            <span>تشغيل المطابقة الآن</span>
+            <span>{t('Run Reconciliation', 'تشغيل المطابقة الآن')}</span>
           </button>
         </div>
       </div>
 
       {/* Main 12-col Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left/Start Column: Days Picker + Engine Config */}
+        {/* Days Picker + Engine Config */}
         <div className="lg:col-span-5 space-y-5">
           {/* Days Picker */}
           <section className="bg-white border border-[#D5D9D9] rounded-md overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#D5D9D9] flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-[15px] font-semibold text-[#0F1111]">اختيار الأيام</h2>
+                <h2 className="text-[15px] font-semibold text-[#0F1111]">
+                  {t('Pick Days', 'اختيار الأيام')}
+                </h2>
                 <p className="text-xs text-[#565959]">
-                  أحدث {config.daysPickerLimit} أيام مميزة للفرع{' '}
+                  {t(
+                    `Latest ${config.daysPickerLimit} distinct dates for`,
+                    `أحدث ${config.daysPickerLimit} أيام مميزة للفرع`,
+                  )}{' '}
                   <span className="font-mono" dir="ltr">
                     {branch}
                   </span>
@@ -243,20 +249,25 @@ export function ControlStep({
                       : 'text-[#565959] hover:text-[#0F1111]'
                   }`}
                 >
-                  مخصص
+                  {t('Custom', 'مخصص')}
                 </button>
               </div>
             </div>
 
             {dayOptions.length === 0 ? (
               <div className="px-5 py-8 text-center text-sm text-[#565959] space-y-2.5">
-                <p>لا توجد تواريخ Concession مستوردة لهذا الفرع بعد.</p>
+                <p>
+                  {t(
+                    'No Concession dates imported for this branch yet.',
+                    'لا توجد تواريخ Concession مستوردة لهذا الفرع بعد.',
+                  )}
+                </p>
                 <button
                   type="button"
                   onClick={onGoImport}
                   className="text-[#007185] hover:text-[#C45500] hover:underline font-medium"
                 >
-                  العودة إلى خطوة الاستيراد
+                  {t('Back to Import Step', 'العودة إلى خطوة الاستيراد')}
                 </button>
               </div>
             ) : (
@@ -282,7 +293,7 @@ export function ControlStep({
                           </span>
                         </span>
                         <span className="text-xs text-[#565959] tabular-nums whitespace-nowrap">
-                          {day.count.toLocaleString('en-US')} صف
+                          {day.count.toLocaleString('en-US')} {t('rows', 'صف')}
                         </span>
                       </label>
                     </li>
@@ -295,14 +306,16 @@ export function ControlStep({
           {/* Engine Config */}
           <section className="bg-white border border-[#D5D9D9] rounded-md overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#D5D9D9] flex items-center justify-between gap-2">
-              <h2 className="text-[15px] font-semibold text-[#0F1111]">إعدادات المحرك (CONFIG)</h2>
+              <h2 className="text-[15px] font-semibold text-[#0F1111]">
+                {t('Engine Settings (CONFIG)', 'إعدادات المحرك (CONFIG)')}
+              </h2>
               <button
                 type="button"
                 onClick={onResetDefaults}
                 className="text-xs text-[#007185] hover:text-[#C45500] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                Reset to Defaults
+                {t('Reset to Defaults', 'إعادة للافتراضي')}
               </button>
             </div>
 
@@ -311,7 +324,7 @@ export function ControlStep({
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="pick-offset-input" className="text-sm font-medium text-[#0F1111]">
-                    إزاحة وقت الالتقاط (بالثواني)
+                    {t('Pick time offset (seconds)', 'إزاحة وقت الالتقاط (بالثواني)')}
                   </label>
                   <span className="font-mono text-xs text-[#565959]" dir="ltr">
                     PICK_OFFSET_SECONDS
@@ -331,8 +344,10 @@ export function ControlStep({
                   className="w-full h-9 px-3 text-sm font-mono tabular-nums bg-white border border-[#888C8C] rounded text-[#0F1111]"
                 />
                 <p className="text-xs text-[#565959]">
-                  يُطرح من <span className="font-mono">pickTime</span> للعمود 7 (
-                  <span className="font-mono">Pick Timestamp</span>) مع الالتفاف حول منتصف الليل:{' '}
+                  {t(
+                    'Subtracted from pickTime for column 7 (Pick Timestamp), wrapping across midnight:',
+                    'يُطرح من pickTime للعمود 7 (Pick Timestamp) مع الالتفاف حول منتصف الليل:',
+                  )}{' '}
                   <span className="font-mono text-[#0F1111]" dir="ltr">
                     00:00:04 → {sampleWrapPreview}
                   </span>
@@ -342,14 +357,20 @@ export function ControlStep({
               {/* SORT_DESCENDING */}
               <div className="pt-3 border-t border-[#EAEDED] flex items-center justify-between gap-3">
                 <div>
-                  <label htmlFor="sort-desc-toggle" className="text-sm font-medium text-[#0F1111] block">
-                    ترتيب تنازلي حسب التاريخ والوقت
+                  <label
+                    htmlFor="sort-desc-toggle"
+                    className="text-sm font-medium text-[#0F1111] block"
+                  >
+                    {t('Sort descending by date & time', 'ترتيب تنازلي حسب التاريخ والوقت')}
                   </label>
                   <span className="text-xs text-[#565959]">
                     <span className="font-mono" dir="ltr">
                       SORT_DESCENDING
                     </span>{' '}
-                    — {config.sortDescending ? 'الأحدث أولاً' : 'الأقدم أولاً (افتراضي)'}
+                    —{' '}
+                    {config.sortDescending
+                      ? t('Newest first', 'الأحدث أولاً')
+                      : t('Oldest first (default)', 'الأقدم أولاً (افتراضي)')}
                   </span>
                 </div>
                 <input
@@ -367,7 +388,7 @@ export function ControlStep({
               <div className="pt-3 border-t border-[#EAEDED] space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="days-limit-input" className="text-sm font-medium text-[#0F1111]">
-                    حد الأيام المحتفظ بها
+                    {t('Retained days limit', 'حد الأيام المحتفظ بها')}
                   </label>
                   <span className="font-mono text-xs text-[#565959]" dir="ltr">
                     DAYS_PICKER_LIMIT
@@ -391,21 +412,24 @@ export function ControlStep({
           </section>
         </div>
 
-        {/* Right/End Column: 33 Concession Reasons */}
+        {/* 33 Concession Reasons */}
         <section className="lg:col-span-7 bg-white border border-[#D5D9D9] rounded-md overflow-hidden">
           <div className="px-5 py-3.5 border-b border-[#D5D9D9] flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-[15px] font-semibold text-[#0F1111]">
-                أسباب التنازل ({ALL_REASONS.length}
-                {config.customReasons.length > 0 ? ` + ${config.customReasons.length} مخصص` : ''})
+                {t('Concession Reasons', 'أسباب التنازل')} ({ALL_REASONS.length}
+                {config.customReasons.length > 0
+                  ? ` + ${config.customReasons.length} ${t('custom', 'مخصص')}`
+                  : ''}
+                )
               </h2>
               <p className="text-xs text-[#565959]">
-                المفعّل حالياً:{' '}
+                {t('Enabled:', 'المفعّل حالياً:')}{' '}
                 <strong className="text-[#0F1111] tabular-nums">
                   {config.enabledReasons.length}
                 </strong>{' '}
-                · الافتراضي: <span className="tabular-nums">{DEFAULT_ENABLED_REASONS.length}</span>{' '}
-                سبب أساسي (Core)
+                · {t('Default:', 'الافتراضي:')}{' '}
+                <span className="tabular-nums">{DEFAULT_ENABLED_REASONS.length}</span> Core
               </p>
             </div>
 
@@ -415,21 +439,21 @@ export function ControlStep({
                 onClick={selectCoreOnly}
                 className="h-8 px-2.5 rounded bg-[#F7F8F8] border border-[#D5D9D9] hover:bg-[#EAEDED] text-[#0F1111] transition-colors"
               >
-                Core فقط (14)
+                {t('Core only (14)', 'Core فقط (14)')}
               </button>
               <button
                 type="button"
                 onClick={selectAllReasons}
                 className="h-8 px-2.5 rounded bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] transition-colors"
               >
-                تحديد الكل
+                {t('Select All', 'تحديد الكل')}
               </button>
               <button
                 type="button"
                 onClick={deselectAllReasons}
                 className="h-8 px-2.5 rounded bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#565959] transition-colors"
               >
-                إلغاء الكل
+                {t('Clear All', 'إلغاء الكل')}
               </button>
             </div>
           </div>
@@ -438,15 +462,15 @@ export function ControlStep({
           <div className="p-4 border-b border-[#EAEDED] space-y-3 bg-[#F7F8F8]">
             <div className="relative">
               <Search
-                className="w-4 h-4 text-[#565959] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 text-[#565959] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
               />
               <input
                 type="text"
                 value={reasonQuery}
                 onChange={(e) => setReasonQuery(e.target.value)}
-                placeholder="بحث في قائمة الأسباب..."
-                className="w-full h-9 pr-9 pl-3 text-sm bg-white border border-[#888C8C] rounded text-[#0F1111] placeholder:text-[#767676]"
+                placeholder={t('Search reasons...', 'بحث في قائمة الأسباب...')}
+                className="w-full h-9 ps-9 pe-3 text-sm bg-white border border-[#888C8C] rounded text-[#0F1111] placeholder:text-[#767676]"
               />
             </div>
 
@@ -456,8 +480,10 @@ export function ControlStep({
                   <AlertCircle className="w-4 h-4 text-[#C45500] shrink-0 mt-0.5" aria-hidden="true" />
                   <div>
                     <div className="font-semibold">
-                      تم اكتشاف {unknownReasons.length} سبب جديد في الملفات المستوردة غير مدرج في
-                      القائمة:
+                      {t(
+                        `Detected ${unknownReasons.length} new reason(s) in imported files:`,
+                        `تم اكتشاف ${unknownReasons.length} سبب جديد في الملفات المستوردة غير مدرج في القائمة:`,
+                      )}
                     </div>
                     <div className="font-mono text-[#565959] mt-0.5" dir="ltr">
                       {unknownReasons.join(' · ')}
@@ -469,7 +495,7 @@ export function ControlStep({
                   onClick={addAllUnknownReasons}
                   className="h-8 px-3 rounded bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] font-semibold whitespace-nowrap shrink-0 transition-colors"
                 >
-                  إضافة وتفعيل الكل
+                  {t('Add & Enable All', 'إضافة وتفعيل الكل')}
                 </button>
               </div>
             )}
@@ -511,7 +537,7 @@ export function ControlStep({
                       <button
                         type="button"
                         onClick={() => handleRemoveCustomReason(reason)}
-                        aria-label={`حذف ${reason}`}
+                        aria-label={t(`Remove ${reason}`, `حذف ${reason}`)}
                         className="p-0.5 text-[#565959] hover:text-[#B12704]"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -523,7 +549,7 @@ export function ControlStep({
             })}
             {filteredReasons.length === 0 && (
               <p className="col-span-full py-6 text-center text-sm text-[#565959]">
-                لا توجد أسباب مطابقة للبحث.
+                {t('No reasons match your search.', 'لا توجد أسباب مطابقة للبحث.')}
               </p>
             )}
           </div>
@@ -537,17 +563,19 @@ export function ControlStep({
               type="text"
               value={newReason}
               onChange={(e) => setNewReason(e.target.value)}
-              placeholder="إضافة سبب مخصص (مثال: Item damaged in transit)"
+              placeholder={t(
+                'Add custom reason (e.g. item_damaged_in_transit)',
+                'إضافة سبب مخصص (مثال: item_damaged_in_transit)',
+              )}
               dir="ltr"
               className="flex-1 min-w-0 h-9 px-3 text-xs font-mono bg-white border border-[#888C8C] rounded text-[#0F1111] placeholder:text-[#767676]"
             />
             <button
-              type="button"
-              onClick={handleAddCustomReason}
+              type="submit"
               className="h-9 px-3.5 rounded bg-[#232F3E] hover:bg-[#37475A] text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              إضافة سبب
+              {t('Add Reason', 'إضافة سبب')}
             </button>
           </form>
         </section>

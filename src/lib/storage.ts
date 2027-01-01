@@ -6,6 +6,7 @@ import {
   DEFAULT_BRANCH,
   normalizeBranchCode,
   PRESET_BRANCHES,
+  REASONS_SCHEMA_VERSION,
 } from '../constants';
 import type {
   BranchConfig,
@@ -72,7 +73,13 @@ export async function loadAppMeta(): Promise<AppMeta> {
   const db = await getDB();
   const saved = await db.get('meta', 'app');
   if (saved && Array.isArray(saved.branches) && saved.branches.length > 0) {
-    const merged = Array.from(new Set([...PRESET_BRANCHES, ...saved.branches.map(normalizeBranchCode)]));
+    const obsoletePlaceholders = new Set(['QCA2', 'OCE2', 'QCD7', 'QCD9']);
+    const savedCustom = saved.branches
+      .map(normalizeBranchCode)
+      .filter((code) => code && !obsoletePlaceholders.has(code));
+    const merged = Array.from(new Set([...PRESET_BRANCHES, ...savedCustom])).sort((a, b) =>
+      a.localeCompare(b),
+    );
     const active = merged.includes(normalizeBranchCode(saved.activeBranch))
       ? normalizeBranchCode(saved.activeBranch)
       : DEFAULT_BRANCH;
@@ -102,19 +109,32 @@ export async function loadBranchState(branchCode: string): Promise<BranchState> 
   ]);
 
   const defaults = createDefaultConfig();
+  let resolvedConfig: BranchConfig = defaults;
+  if (config) {
+    const needsReasonMigration = config.reasonsSchemaVersion !== REASONS_SCHEMA_VERSION;
+    resolvedConfig = {
+      ...defaults,
+      ...config,
+      enabledReasons: needsReasonMigration
+        ? [...defaults.enabledReasons]
+        : Array.isArray(config.enabledReasons)
+          ? config.enabledReasons
+          : defaults.enabledReasons,
+      customReasons: needsReasonMigration
+        ? []
+        : Array.isArray(config.customReasons)
+          ? config.customReasons
+          : [],
+      selectedDays: Array.isArray(config.selectedDays) ? config.selectedDays : [],
+      reasonsSchemaVersion: REASONS_SCHEMA_VERSION,
+    };
+    if (needsReasonMigration) {
+      await db.put('branchConfig', resolvedConfig, branch);
+    }
+  }
   return {
     branch,
-    config: config
-      ? {
-          ...defaults,
-          ...config,
-          enabledReasons: Array.isArray(config.enabledReasons)
-            ? config.enabledReasons
-            : defaults.enabledReasons,
-          customReasons: Array.isArray(config.customReasons) ? config.customReasons : [],
-          selectedDays: Array.isArray(config.selectedDays) ? config.selectedDays : [],
-        }
-      : defaults,
+    config: resolvedConfig,
     rawConcession: rawConcession ?? createEmptyRawConcession(),
     rawOutbound: rawOutbound ?? createEmptyRawOutbound(),
     output: output ?? null,
@@ -213,21 +233,21 @@ export function parseAndValidateSnapshot(rawJson: string): BranchSnapshot {
   try {
     parsed = JSON.parse(rawJson);
   } catch {
-    throw new Error('ملف JSON غير صالح ولا يمكن قراءته.');
+    throw new Error('Invalid JSON file.');
   }
 
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error('بنية ملف النسخة الاحتياطية غير صحيحة.');
+    throw new Error('Invalid snapshot structure.');
   }
 
   const obj = parsed as Record<string, unknown>;
   if (obj.schemaVersion !== 1 || typeof obj.branch !== 'string') {
-    throw new Error('إصدار النسخة الاحتياطية غير مدعوم أو يفتقد رمز الفرع.');
+    throw new Error('Unsupported snapshot version or missing branch code.');
   }
 
   const branch = normalizeBranchCode(obj.branch);
   if (!branch) {
-    throw new Error('رمز الفرع داخل النسخة الاحتياطية غير صالح.');
+    throw new Error('Invalid branch code in snapshot.');
   }
 
   const defaults = createDefaultConfig();
@@ -244,7 +264,7 @@ export function parseAndValidateSnapshot(rawJson: string): BranchSnapshot {
       : createEmptyRawOutbound();
 
   if (!Array.isArray(rawConc.rows) || !Array.isArray(rawOut.rows)) {
-    throw new Error('بيانات الصفوف داخل النسخة الاحتياطية تالفة.');
+    throw new Error('Corrupted row arrays in snapshot.');
   }
 
   return {

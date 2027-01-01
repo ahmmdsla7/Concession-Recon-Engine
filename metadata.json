@@ -1,6 +1,6 @@
 {
   "name": "Concession Recon Engine",
-  "description": "أداة تشغيلية لمطابقة ملفات Concession و Outbound متعددة الفروع (QCA4 Tools) مع معالجة محلية وتصدير TSV/CSV/XLSX.",
+  "description": "Multi-branch operations engine for reconciling Concession and Outbound files with local browser processing and TSV/CSV/XLSX export.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

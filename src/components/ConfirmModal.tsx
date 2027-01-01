@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
+import { useI18n } from '../i18n';
 
 interface ConfirmModalProps {
   open: boolean;
@@ -20,6 +21,8 @@ export function ConfirmModal({
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
+  const { t } = useI18n();
+
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -46,7 +49,7 @@ export function ConfirmModal({
           <button
             type="button"
             onClick={onCancel}
-            aria-label="إغلاق"
+            aria-label={t('Close', 'إغلاق')}
             className="p-1 text-[#565959] hover:text-[#0F1111] rounded"
           >
             <X className="w-4 h-4" />
@@ -59,7 +62,7 @@ export function ConfirmModal({
             onClick={onCancel}
             className="h-9 px-4 text-sm bg-white border border-[#D5D9D9] hover:bg-[#F0F2F2] text-[#0F1111] rounded transition-colors"
           >
-            إلغاء
+            {t('Cancel', 'إلغاء')}
           </button>
           <button
             type="button"

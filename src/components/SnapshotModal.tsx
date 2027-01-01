@@ -1,5 +1,6 @@
 import { Download, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import { downloadSnapshotJson } from '../lib/exporter';
 import { buildBranchSnapshot, parseAndValidateSnapshot } from '../lib/storage';
 import type { BranchSnapshot, BranchState } from '../types';
@@ -17,6 +18,7 @@ export function SnapshotModal({
   onClose,
   onImportSnapshot,
 }: SnapshotModalProps) {
+  const { t } = useI18n();
   const fileRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<BranchSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +50,11 @@ export function SnapshotModal({
       setPending(snap);
     } catch (err) {
       setPending(null);
-      setError(err instanceof Error ? err.message : 'تعذر قراءة ملف النسخة الاحتياطية.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('Could not read snapshot file.', 'تعذر قراءة ملف النسخة الاحتياطية.'),
+      );
     }
   }
 
@@ -60,7 +66,11 @@ export function SnapshotModal({
       await onImportSnapshot(pending, target);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'فشل استيراد النسخة الاحتياطية.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : t('Snapshot import failed.', 'فشل استيراد النسخة الاحتياطية.'),
+      );
     } finally {
       setImporting(false);
     }
@@ -83,12 +93,12 @@ export function SnapshotModal({
       <div className="w-full max-w-lg bg-white border border-[#D5D9D9] rounded-md shadow-xl overflow-hidden">
         <div className="px-5 py-3.5 bg-[#F0F2F2] border-b border-[#D5D9D9] flex items-center justify-between gap-3">
           <h2 id="snapshot-modal-title" className="text-[15px] font-semibold text-[#0F1111]">
-            النسخة الاحتياطية ومشاركة الفروع (JSON)
+            {t('JSON Backup & Branch Sharing', 'النسخة الاحتياطية ومشاركة الفروع (JSON)')}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="إغلاق"
+            aria-label={t('Close', 'إغلاق')}
             className="p-1 text-[#565959] hover:text-[#0F1111] rounded"
           >
             <X className="w-4 h-4" />
@@ -99,18 +109,17 @@ export function SnapshotModal({
           {/* Export */}
           <div className="pb-4 space-y-2.5">
             <div className="text-sm font-semibold text-[#0F1111]">
-              تصدير بيانات الفرع النشط ({' '}
+              {t('Export active branch', 'تصدير بيانات الفرع النشط')} (
               <span className="font-mono" dir="ltr">
                 {branchState.branch}
-              </span>{' '}
+              </span>
               )
             </div>
             <p className="text-xs text-[#565959]">
-              يحفظ ملف JSON الإعدادات، ملفات Concession الخام (
-              <span className="tabular-nums">{branchState.rawConcession.rows.length}</span>)، ملفات
-              Outbound الخام (
-              <span className="tabular-nums">{branchState.rawOutbound.rows.length}</span>)، والنتائج
-              الحالية لمشاركتها مع جهاز أو فرع آخر.
+              {t(
+                `Saves Control settings, Concession rows (${branchState.rawConcession.rows.length}), Outbound rows (${branchState.rawOutbound.rows.length}), and current Ready outputs to a JSON file for sharing across devices or branches.`,
+                `يحفظ ملف JSON الإعدادات، ملفات Concession الخام (${branchState.rawConcession.rows.length})، ملفات Outbound الخام (${branchState.rawOutbound.rows.length})، والنتائج الحالية لمشاركتها مع جهاز أو فرع آخر.`,
+              )}
             </p>
             <button
               type="button"
@@ -118,13 +127,15 @@ export function SnapshotModal({
               className="h-9 px-4 text-sm font-semibold bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] rounded inline-flex items-center gap-2 transition-colors"
             >
               <Download className="w-4 h-4" aria-hidden="true" />
-              تنزيل نسخة JSON
+              {t('Download JSON Snapshot', 'تنزيل نسخة JSON')}
             </button>
           </div>
 
           {/* Import */}
           <div className="pt-4 space-y-3">
-            <div className="text-sm font-semibold text-[#0F1111]">استيراد نسخة احتياطية</div>
+            <div className="text-sm font-semibold text-[#0F1111]">
+              {t('Import backup snapshot', 'استيراد نسخة احتياطية')}
+            </div>
             <input
               ref={fileRef}
               type="file"
@@ -139,13 +150,13 @@ export function SnapshotModal({
                 className="h-9 px-4 text-sm bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] rounded inline-flex items-center gap-2 transition-colors"
               >
                 <Upload className="w-4 h-4" aria-hidden="true" />
-                اختيار ملف JSON
+                {t('Choose JSON File', 'اختيار ملف JSON')}
               </button>
             ) : (
               <div className="p-3.5 bg-[#F7F8F8] border border-[#D5D9D9] rounded space-y-3 text-xs">
                 <div className="text-[#0F1111] space-y-1">
                   <div>
-                    الفرع داخل الملف:{' '}
+                    {t('Branch in file:', 'الفرع داخل الملف:')}{' '}
                     <strong className="font-mono" dir="ltr">
                       {pending.branch}
                     </strong>
@@ -166,7 +177,7 @@ export function SnapshotModal({
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      نتائج:{' '}
+                      {t('Results:', 'نتائج:')}{' '}
                       <strong className="text-[#0F1111] tabular-nums">
                         {pending.output ? pending.output.summary.totalUniqueOrders : 0}
                       </strong>
@@ -180,7 +191,8 @@ export function SnapshotModal({
                     onClick={() => commitImport('snapshot-branch')}
                     className="h-8 px-3 bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] font-semibold rounded transition-colors disabled:opacity-60"
                   >
-                    استيراد إلى الفرع <span className="font-mono">{pending.branch}</span>
+                    {t('Import to', 'استيراد إلى الفرع')}{' '}
+                    <span className="font-mono">{pending.branch}</span>
                   </button>
                   {!sameBranch && (
                     <button
@@ -189,7 +201,8 @@ export function SnapshotModal({
                       onClick={() => commitImport('active')}
                       className="h-8 px-3 bg-white border border-[#D5D9D9] hover:bg-[#F0F2F2] text-[#0F1111] rounded transition-colors disabled:opacity-60"
                     >
-                      استبدال الفرع النشط <span className="font-mono">{branchState.branch}</span>
+                      {t('Replace active', 'استبدال الفرع النشط')}{' '}
+                      <span className="font-mono">{branchState.branch}</span>
                     </button>
                   )}
                   <button
@@ -198,7 +211,7 @@ export function SnapshotModal({
                     onClick={() => setPending(null)}
                     className="h-8 px-2.5 text-[#565959] hover:text-[#0F1111]"
                   >
-                    إلغاء
+                    {t('Cancel', 'إلغاء')}
                   </button>
                 </div>
               </div>

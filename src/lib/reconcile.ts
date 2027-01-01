@@ -1,4 +1,4 @@
-import { normalizeBranchCode, normalizeReason } from '../constants';
+import { cleanId, normalizeBranchCode, normalizeHeader, normalizeReason } from '../constants';
 import type {
   BranchConfig,
   ConcessionRow,
@@ -17,7 +17,7 @@ import {
   timeToSeconds,
 } from './dateUtils';
 
-const UNMATCHED_PICK_SEC = 999999;
+const UNMATCHED_PICK_SEC = 0;
 
 /**
  * Exact port of processDailyData() from Code.gs.
@@ -41,7 +41,7 @@ export function processDailyData(
     ? Math.max(0, Math.round(config.pickOffsetSeconds))
     : 10;
 
-  onProgress?.(10, 'فهرسة سجلات Outbound للفرع النشط...');
+  onProgress?.(10, 'Indexing Outbound records for active branch...');
 
   // 1. Index Outbound by referenceIdValue (lowercase)
   const outboundByOrder = new Map<string, OutboundRow[]>();
@@ -49,14 +49,11 @@ export function processDailyData(
   for (let i = 0; i < totalOutbound; i++) {
     const ob = outbounds[i];
     if (normalizeBranchCode(ob.warehouse) !== targetWh) continue;
-    if (ob.process.trim() !== '' && !ob.process.toLowerCase().includes('outbound')) continue;
-    if (
-      ob.referenceIdType.trim() !== '' &&
-      !ob.referenceIdType.toLowerCase().includes('customer_order')
-    ) {
-      continue;
-    }
-    const key = ob.referenceIdValue.trim().toLowerCase();
+    const procNorm = normalizeHeader(ob.process);
+    if (procNorm && !procNorm.includes('outbound')) continue;
+    const refTypeNorm = normalizeHeader(ob.referenceIdType);
+    if (refTypeNorm && !refTypeNorm.includes('customer_order')) continue;
+    const key = cleanId(ob.referenceIdValue).toLowerCase();
     if (!key) continue;
     let bucket = outboundByOrder.get(key);
     if (!bucket) {
@@ -66,11 +63,11 @@ export function processDailyData(
     bucket.push(ob);
 
     if (i > 0 && i % 10000 === 0) {
-      onProgress?.(10 + Math.round((i / totalOutbound) * 30), 'فهرسة سجلات Outbound...');
+      onProgress?.(10 + Math.round((i / totalOutbound) * 30), 'Indexing Outbound records...');
     }
   }
 
-  onProgress?.(45, 'تصفية وإزالة تكرارات Concession...');
+  onProgress?.(45, 'Filtering and deduplicating Concession rows...');
 
   // 2. Filter & deduplicate Concession by normalized Order ID (case-insensitive)
   let skippedMissingKey = 0;
@@ -85,8 +82,8 @@ export function processDailyData(
     const c = concessions[i];
     if (normalizeBranchCode(c.warehouseId) !== targetWh) continue;
 
-    const orderId = c.orderId.trim();
-    const asin = c.asin.trim();
+    const orderId = cleanId(c.orderId);
+    const asin = cleanId(c.asin).toUpperCase();
     if (!orderId || !asin) {
       skippedMissingKey++;
       continue;
@@ -111,7 +108,7 @@ export function processDailyData(
     uniqueConcessions.push(c);
   }
 
-  onProgress?.(65, 'مطابقة الطلبات وحساب أوقات الالتقاط...');
+  onProgress?.(65, 'Matching orders and calculating pick timestamps...');
 
   // 3. Score & match each unique Order ID
   interface CombinedRecord {
@@ -168,10 +165,10 @@ export function processDailyData(
       ? subtractOffsetWrapMidnight(pickTimeRaw, offsetSeconds)
       : '';
 
-    const resolvedPicker = (best?.picker || c.picker || '').trim();
+    const resolvedPicker = c.picker.trim();
     const resolvedOutbound = best ? extractOutboundDateOnly(best.outboundValue || best.timestamp) : '';
     const resolvedLocation = best ? best.location : '';
-    const resolvedQuantity = (best?.quantity || c.quantity || '').trim();
+    const resolvedQuantity = best ? best.quantity.trim() : '';
 
     records.push({
       daySortTs,
@@ -207,11 +204,11 @@ export function processDailyData(
     });
 
     if (i > 0 && i % 5000 === 0) {
-      onProgress?.(65 + Math.round((i / uniqueConcessions.length) * 25), 'مطابقة الطلبات...');
+      onProgress?.(65 + Math.round((i / uniqueConcessions.length) * 25), 'Matching orders...');
     }
   }
 
-  onProgress?.(92, 'ترتيب المخرجات وإعداد الجداول...');
+  onProgress?.(92, 'Sorting outputs and preparing tables...');
 
   // 4. Sort by daySortTs then pickSec (respecting SORT_DESCENDING)
   const dir = config.sortDescending ? -1 : 1;
@@ -223,15 +220,15 @@ export function processDailyData(
 
   const selectedDaysLabel =
     config.selectedDaysMode === 'ALL'
-      ? 'جميع الأيام (ALL)'
+      ? 'ALL'
       : config.selectedDays.length === 0
-        ? 'لم يتم اختيار أيام'
+        ? 'NONE'
         : [...config.selectedDays]
             .sort((a, b) => b.localeCompare(a))
             .map(formatDisplayDate)
             .join(', ');
 
-  onProgress?.(100, 'اكتملت المطابقة');
+  onProgress?.(100, 'Reconciliation complete');
 
   return {
     validation: records.map((r) => r.validation),

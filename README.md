@@ -1,10 +1,11 @@
-# Concession Recon Engine (QCA4 Tools)
+# Concession Recon Engine
 
-A client-side, multi-branch operations web app porting the **ImportDialog.html** and **Code.gs** workflow for daily Concession vs. Outbound reconciliation. All parsing, matching, and storage run locally in the browser using **SheetJS**, a **Web Worker**, and **IndexedDB**—no backend required.
+A client-side, multi-branch operations web app built for **any fulfillment branch** to reconcile Concession vs. Outbound files. All parsing, matching, and storage run locally in the browser using **SheetJS**, a **Web Worker**, and **IndexedDB**—no backend required.
 
 ## Features
 
-- **Multi-Branch Isolation**: Switch between `QCA4` (default), `QCA2`, `QCA3`, `QCD5`, `OCE2`, `QCD7`, `QCD9`, or add any custom branch code. Each branch stores isolated Control settings, raw imports, and Ready outputs in IndexedDB.
+- **Multi-Branch Isolation (12 Preset + Custom Future Branches)**: Switch between `QCA3`, `QCA4`, `QCD5`, `QGA2`, `QJB1`, `QMA3`, `QMA4`, `QMA7`, `QMA8`, `QMB1`, `QMK2`, `QMK6`, or add any new branch code directly from the header dropdown. Each branch stores isolated Control settings, raw imports, and Ready outputs in IndexedDB.
+- **Bilingual UI (English Default + Arabic Toggle)**: Switch between English (`LTR`) and Arabic (`RTL`) at any time from the header bar.
 - **3-Step Workflow**:
   1. **Import Files (`ImportDialog.html` port)**: Drag-and-drop multiple `.xlsx`, `.xls`, or `.csv` files. Filenames containing `concession` are classified as **Concession**; all others as **Outbound**.
      - *Concession*: Auto-locates the header row containing `warehouse_id` (fallback row 0), filters to the active warehouse, parses Excel serials (UTC epoch), `Date` objects (`Africa/Cairo`), `MM/DD/YYYY`, and `YYYY-MM-DD`, keeps the last **7** distinct ISO dates (`MMM dd, yyyy`), deduplicates identical normalized rows, and reports `kept`, `skippedWh`, `skippedOld`, `skippedDup`.

@@ -2,63 +2,88 @@ import type { BranchConfig, RawConcessionStore, RawOutboundStore } from './types
 
 export const APP_TIMEZONE = 'Africa/Cairo';
 
+export const REASONS_SCHEMA_VERSION = 2;
+
 export const CONFIG_DEFAULTS = {
   SORT_DESCENDING: false,
   PICK_OFFSET_SECONDS: 10,
   DAYS_PICKER_LIMIT: 7,
 } as const;
 
-export const DEFAULT_BRANCH = 'QCA4';
+export const DEFAULT_BRANCH = 'QCA3';
 
-export const PRESET_BRANCHES = ['QCA4', 'QCA2', 'QCA3', 'QCD5', 'OCE2', 'QCD7', 'QCD9'] as const;
-
-/**
- * 14 Core fulfillment & picking-attributable concession reasons enabled by default.
- * Matched against imported rows using normalized comparison (trim, lowercase, collapse spaces).
- */
-export const DEFAULT_ENABLED_REASONS: readonly string[] = [
-  'Missing item',
-  'Wrong item sent',
-  'Damaged item',
-  'Expired item',
-  'Short dated item',
-  'Defective item',
-  'Missing parts or accessories',
-  'Wrong quantity',
-  'Leaking or spilled',
-  'Melted item',
-  'Spoiled or rotten',
-  'Crushed or bruised',
-  'Broken or opened seal',
-  'Temperature issue (warm/thawed)',
+export const PRESET_BRANCHES = [
+  'QCA3',
+  'QCA4',
+  'QCD5',
+  'QGA2',
+  'QJB1',
+  'QMA3',
+  'QMA4',
+  'QMA7',
+  'QMA8',
+  'QMB1',
+  'QMK2',
+  'QMK6',
 ] as const;
 
 /**
- * Exact 33 concession reasons (14 Core + 19 Extended).
- * Operators can also toggle any item, add custom reasons, or one-click sync
- * unrecognized reason strings detected inside imported Concession files.
+ * Exact 33 concession reasons from Code.gs CONFIG.ALL_REASONS.
  */
 export const ALL_REASONS: readonly string[] = [
-  ...DEFAULT_ENABLED_REASONS,
-  'Moldy item',
-  'Poor quality',
-  'Incorrect weight or size',
-  'Inaccurate website description',
-  'Product damaged, shipping box OK',
-  'Product and shipping box damaged',
-  'Wrong substitute item',
-  'Unwanted substitution',
-  'Duplicate item sent',
-  'Package never arrived',
-  'Delivered to wrong address',
-  'Late delivery',
-  'Missed delivery window',
-  'Driver or courier issue',
-  'Customer refused delivery',
-  'Ordered by mistake',
-  'No longer needed',
-  'Better price available',
-  'Other / Unspecified',
+  'wrong_item_switcheroo',
+  'defective_item_in_shipment',
+  'item_missing',
+  'switcheroo',
+  'damaged_item_by_shipper',
+  'item_not_compatible',
+  'item_performance_sub_expectation',
+  'wrong_item',
+  'missed_edd',
+  'UNWANTEDIT',
+  'undeliverable_return',
+  'damaged_item_undetermined_cause',
+  'bad_missed_edd',
+  'item_received_but_materially_different',
+  'expiration_date_problem',
+  'delivered_not_received',
+  'not_delivered',
+  'Different from what was ordered',
+  'CustomerReturn',
+  'Performance or quality not adequate',
+  'Different from website description',
+  'Incompatible or not useful for intended purpose',
+  'Missed estimated delivery date',
+  'part_missing',
+  'Defective/Does not work properly',
+  'Missing parts or accessories',
+  'Damaged during shipping',
+  'No longer needed/wanted',
+  'No reason given',
+  'MissedFulfillmentPromise',
+  'returns_related_delay',
+  'ShippingAddressUndeliverable',
+  'Too large',
+] as const;
+
+/**
+ * Exact 14 Core enabled concession reasons from Code.gs CONFIG.DEFAULT_ENABLED_REASONS.
+ */
+export const DEFAULT_ENABLED_REASONS: readonly string[] = [
+  'wrong_item_switcheroo',
+  'defective_item_in_shipment',
+  'item_missing',
+  'switcheroo',
+  'damaged_item_by_shipper',
+  'item_not_compatible',
+  'wrong_item',
+  'damaged_item_undetermined_cause',
+  'item_received_but_materially_different',
+  'Different from what was ordered',
+  'Different from website description',
+  'Incompatible or not useful for intended purpose',
+  'Defective/Does not work properly',
+  'Damaged during shipping',
 ] as const;
 
 export const CORE_REASON_SET = new Set(DEFAULT_ENABLED_REASONS.map(normalizeReason));
@@ -91,6 +116,14 @@ export function normalizeBranchCode(raw: string): string {
     .replace(/\s+/g, '');
 }
 
+/** Exact port of cleanId_ from ImportDialog.html / Code.gs. */
+export function cleanId(v: unknown): string {
+  return String(v ?? '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .replace(/\s+/g, '');
+}
+
 export function normalizeReason(raw: string): string {
   return String(raw ?? '')
     .trim()
@@ -98,13 +131,14 @@ export function normalizeReason(raw: string): string {
     .replace(/\s+/g, ' ');
 }
 
+/** Exact port of normHeader / normalizeKey_ from ImportDialog.html / Code.gs. */
 export function normalizeHeader(raw: unknown): string {
   return String(raw ?? '')
     .replace(/^\uFEFF/, '')
     .trim()
     .toLowerCase()
-    .replace(/[\s-]+/g, '_')
-    .replace(/[^\w]/g, '');
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
 }
 
 export function createDefaultConfig(): BranchConfig {
@@ -117,6 +151,7 @@ export function createDefaultConfig(): BranchConfig {
     selectedDaysMode: 'ALL',
     selectedDays: [],
     copyWithHeaders: true,
+    reasonsSchemaVersion: REASONS_SCHEMA_VERSION,
   };
 }
 

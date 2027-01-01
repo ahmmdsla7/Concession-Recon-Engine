@@ -1,0 +1,929 @@
+const CONFIG = {
+  WAREHOUSE: 'QCA4',
+  SORT_DESCENDING: false,
+  PICK_OFFSET_SECONDS: 10,
+  OUTBOUND_BATCH_ROWS: 4000,
+  DAYS_PICKER_LIMIT: 7,
+  TABS: {
+    CONTROL: 'Control',
+    RAW_CONCESSION: 'Raw_Concession',
+    RAW_CONCESSION_FALLBACK: 'sheet1',
+    RAW_OUTBOUND: 'Raw_Outbound',
+    READY_VALIDATION: 'Ready_Validation',
+    READY_BUILDER: 'Ready_Builder'
+  },
+  ALL_REASONS: [
+    'wrong_item_switcheroo',
+    'defective_item_in_shipment',
+    'item_missing',
+    'switcheroo',
+    'damaged_item_by_shipper',
+    'item_not_compatible',
+    'item_performance_sub_expectation',
+    'wrong_item',
+    'missed_edd',
+    'UNWANTEDIT',
+    'undeliverable_return',
+    'damaged_item_undetermined_cause',
+    'bad_missed_edd',
+    'item_received_but_materially_different',
+    'expiration_date_problem',
+    'delivered_not_received',
+    'not_delivered',
+    'Different from what was ordered',
+    'CustomerReturn',
+    'Performance or quality not adequate',
+    'Different from website description',
+    'Incompatible or not useful for intended purpose',
+    'Missed estimated delivery date',
+    'part_missing',
+    'Defective/Does not work properly',
+    'Missing parts or accessories',
+    'Damaged during shipping',
+    'No longer needed/wanted',
+    'No reason given',
+    'MissedFulfillmentPromise',
+    'returns_related_delay',
+    'ShippingAddressUndeliverable',
+    'Too large'
+  ],
+  DEFAULT_ENABLED_REASONS: [
+    'wrong_item_switcheroo',
+    'defective_item_in_shipment',
+    'item_missing',
+    'switcheroo',
+    'damaged_item_by_shipper',
+    'item_not_compatible',
+    'wrong_item',
+    'damaged_item_undetermined_cause',
+    'item_received_but_materially_different',
+    'Different from what was ordered',
+    'Different from website description',
+    'Incompatible or not useful for intended purpose',
+    'Defective/Does not work properly',
+    'Damaged during shipping'
+  ],
+  VALIDATION_HEADERS: [
+    'Date', 'Order ID', 'ASIN', 'Product', 'Concession Reason', 'Picker'
+  ],
+  BUILDER_HEADERS: [
+    'Date', 'Order ID', 'ASIN', 'Product', 'Picker',
+    'Outbound', 'Pick Timestamp', 'Pick Location', 'Quantity'
+  ]
+};
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('⚙️ QCA4 Tools')
+    .addItem('📥 Import Files', 'openImportDialog')
+    .addSeparator()
+    .addItem('📅 Pick Days', 'openDaysPickerDialog')
+    .addItem('▶️ Run', 'processDailyData')
+    .addSeparator()
+    .addItem('📋 Copy Validation', 'copyValidationData')
+    .addItem('🧱 Copy Builder', 'copyBuilderData')
+    .addSeparator()
+    .addItem('🛠️ Setup', 'refreshControlOptions')
+    .addSeparator()
+    .addItem('🧹 Clear Output', 'clearOutputAndControlManual')
+    .addItem('🗑️ Clear Raw', 'clearRawTabs')
+    .addItem('💥 Clear All', 'clearAllDataTabs')
+    .addToUi();
+}
+
+function openImportDialog() {
+  const html = HtmlService.createHtmlOutputFromFile('ImportDialog')
+    .setWidth(470)
+    .setHeight(345);
+  SpreadsheetApp.getUi().showModalDialog(html, '📥 Import Raw Files');
+}
+
+function writeRawConcessionFromDialog(rows) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  clearDaysCache_(ss);
+  const sh = getOrCreateSheet_(ss, CONFIG.TABS.RAW_CONCESSION);
+  sh.clearContents();
+  if (rows && rows.length) {
+    sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+  }
+  clearJobState_();
+  SpreadsheetApp.flush();
+  return true;
+}
+
+function writeRawOutboundChunkFromDialog(payload) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = getOrCreateSheet_(ss, CONFIG.TABS.RAW_OUTBOUND);
+  const rows = payload.rows || [];
+  if (!rows.length) return true;
+
+  if (payload.isFirst) {
+    sh.clearContents();
+    sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+    clearJobState_();
+  } else {
+    const startRow = sh.getLastRow() + 1;
+    sh.getRange(startRow, 1, rows.length, rows[0].length).setValues(rows);
+  }
+  SpreadsheetApp.flush();
+  return true;
+}
+
+function copyValidationData() {
+  quickCopyTabRows_(CONFIG.TABS.READY_VALIDATION, 'Copy Validation');
+}
+
+function copyBuilderData() {
+  quickCopyTabRows_(CONFIG.TABS.READY_BUILDER, 'Copy Builder');
+}
+
+function normalizeTimeDisplay_(v) {
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    const h = String(v.getHours()).padStart(2, '0');
+    const m = String(v.getMinutes()).padStart(2, '0');
+    const s = String(v.getSeconds()).padStart(2, '0');
+    return `${h}:${m}:${s}`;
+  }
+  const s = String(v || '').trim();
+  const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return s;
+  return `${m[1].padStart(2, '0')}:${m[2]}:${(m[3] || '00').padStart(2, '0')}`;
+}
+
+function quickCopyTabRows_(tabName, title) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(tabName);
+  if (!sh || sh.getLastRow() < 2) {
+    ss.toast(`${tabName} is empty.`, 'QCA4 Tools', 3);
+    return;
+  }
+
+  const lastRow = sh.getLastRow();
+  const lastCol = sh.getLastColumn();
+  const tz = ss.getSpreadsheetTimeZone() || 'Africa/Cairo';
+  const values = sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  const isBuilder = tabName === CONFIG.TABS.READY_BUILDER;
+
+  const tsv = values.map(row => row.map((cell, cIdx) => {
+    if (isBuilder && cIdx === 6) {
+      return normalizeTimeDisplay_(cell);
+    }
+    if (cell instanceof Date && !isNaN(cell.getTime())) {
+      return Utilities.formatDate(cell, tz, 'MMM dd, yyyy');
+    }
+    return String(cell === null || cell === undefined ? '' : cell).replace(/[\t\r\n]+/g, ' ').trim();
+  }).join('\t')).join('\n');
+
+  const rowCount = values.length;
+
+  const html = HtmlService.createHtmlOutput(`
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <base target="_top">
+        <style>
+          body { font-family: Arial, sans-serif; padding: 12px; color: #202124; margin: 0; }
+          .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+          button { padding: 7px 14px; cursor: pointer; border-radius: 4px; border: 1px solid #dadce0; background: #fff; }
+          button.primary { background: #1a73e8; color: #fff; border-color: #1a73e8; font-weight: bold; }
+          textarea { width: 100%; height: 150px; box-sizing: border-box; font-family: Consolas, monospace; font-size: 11px; }
+          .msg { font-size: 12px; color: #137333; font-weight: bold; }
+        </style>
+      </head>
+      <body>
+        <div class="bar">
+          <button type="button" class="primary" onclick="copyRows()">Copy Rows (${rowCount})</button>
+          <button type="button" onclick="google.script.host.close()">Close</button>
+          <span class="msg" id="msg"></span>
+        </div>
+        <textarea id="t" readonly></textarea>
+        <script>
+          const data = ${JSON.stringify(tsv)};
+          const ta = document.getElementById('t');
+          const msg = document.getElementById('msg');
+          ta.value = data;
+          ta.focus();
+          ta.select();
+
+          async function copyRows() {
+            ta.focus();
+            ta.select();
+            let ok = false;
+            try {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(data);
+                ok = true;
+              }
+            } catch (e) {}
+
+            if (!ok) {
+              try { ok = document.execCommand('copy'); } catch (e) {}
+            }
+
+            if (ok) {
+              msg.textContent = 'Copied.';
+              google.script.run.notifyCopyResult_(true, ${rowCount});
+              setTimeout(() => google.script.host.close(), 250);
+            } else {
+              msg.style.color = '#c5221f';
+              msg.textContent = 'Press Ctrl+C';
+            }
+          }
+        </script>
+      </body>
+    </html>
+  `).setWidth(440).setHeight(240);
+
+  SpreadsheetApp.getUi().showModalDialog(html, title);
+}
+
+function notifyCopyResult_(ok, rowCount) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (ok) ss.toast(`Copied ${rowCount} rows`, 'QCA4 Tools', 3);
+}
+
+function clearJobState_() {
+  PropertiesService.getScriptProperties().deleteProperty('QCA4_JOB_STATE');
+}
+
+function clearDaysCache_(ss) {
+  const cache = CacheService.getDocumentCache();
+  [CONFIG.TABS.RAW_CONCESSION, CONFIG.TABS.RAW_CONCESSION_FALLBACK].forEach(name => {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return;
+    cache.remove(`QCA4_DAYS_${sh.getSheetId()}_${sh.getLastRow()}_${CONFIG.DAYS_PICKER_LIMIT}`);
+  });
+}
+
+function clearOutputAndControl_(ss) {
+  [CONFIG.TABS.READY_VALIDATION, CONFIG.TABS.READY_BUILDER, CONFIG.TABS.CONTROL].forEach(name => {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return;
+    sh.clear();
+    if (sh.getMaxRows() > 0 && sh.getMaxColumns() > 0) {
+      sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).clearDataValidations();
+    }
+  });
+  clearJobState_();
+}
+
+function clearOutputAndControlManual() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  clearOutputAndControl_(ss);
+  ss.toast('Output and Control cleared.', 'QCA4 Tools', 3);
+}
+
+function clearAllDataTabs() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  clearDaysCache_(ss);
+  [
+    CONFIG.TABS.CONTROL,
+    CONFIG.TABS.RAW_CONCESSION,
+    CONFIG.TABS.RAW_CONCESSION_FALLBACK,
+    CONFIG.TABS.RAW_OUTBOUND,
+    CONFIG.TABS.READY_VALIDATION,
+    CONFIG.TABS.READY_BUILDER
+  ].forEach(name => {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return;
+    sh.clear();
+    if (sh.getMaxRows() > 0 && sh.getMaxColumns() > 0) {
+      sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).clearDataValidations();
+    }
+  });
+  clearJobState_();
+  ss.toast('All Control, Raw & Ready data cleared.', 'QCA4 Tools', 3);
+}
+
+function openDaysPickerDialog() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = ss.getSpreadsheetTimeZone() || 'Africa/Cairo';
+  const days = extractAvailableDays_(ss, tz);
+  const sh = getOrCreateSheet_(ss, CONFIG.TABS.CONTROL);
+  const currentVal = String(sh.getRange('B3').getValue() || '').trim();
+  const selectedSet = parseSelectedDaysSet_(currentVal, tz);
+
+  const html = HtmlService.createHtmlOutput(`
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <base target="_top">
+        <style>
+          body { font-family: Arial, sans-serif; padding: 14px; color: #202124; }
+          .toolbar { display: flex; gap: 8px; margin-bottom: 10px; }
+          button { padding: 6px 12px; cursor: pointer; border-radius: 4px; border: 1px solid #dadce0; background: #fff; }
+          button.primary { background: #1a73e8; color: #fff; border-color: #1a73e8; font-weight: bold; }
+          .list { max-height: 250px; overflow-y: auto; border: 1px solid #e0e0e0; border-radius: 4px; padding: 8px; }
+          .item { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+        </style>
+      </head>
+      <body>
+        <div class="toolbar">
+          <button type="button" onclick="toggleAll(true)">All</button>
+          <button type="button" onclick="toggleAll(false)">None</button>
+        </div>
+        <div class="list" id="daysList"></div>
+        <div class="toolbar" style="margin-top: 12px; justify-content: flex-end;">
+          <button type="button" onclick="google.script.host.close()">Cancel</button>
+          <button type="button" class="primary" onclick="saveDays()">Apply</button>
+        </div>
+        <script>
+          const days = ${JSON.stringify(days)};
+          const preselectedIso = new Set(${JSON.stringify(Array.from(selectedSet))});
+          const container = document.getElementById('daysList');
+
+          function toIsoClient(label) {
+            const d = new Date(String(label || '').replace(',', ''));
+            if (isNaN(d.getTime())) return String(label || '').trim();
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+          }
+
+          if (!days.length) {
+            container.innerHTML = '<div>No dates found.</div>';
+          } else {
+            const frag = document.createDocumentFragment();
+            days.forEach((d, i) => {
+              const div = document.createElement('div');
+              div.className = 'item';
+              const iso = toIsoClient(d);
+              const checked = preselectedIso.has(iso) ? 'checked' : '';
+              div.innerHTML = '<input type="checkbox" id="d_' + i + '" value="' + d.replace(/"/g, '&quot;') + '" ' + checked + '>' +
+                              '<label for="d_' + i + '">' + d + '</label>';
+              frag.appendChild(div);
+            });
+            container.appendChild(frag);
+          }
+
+          function toggleAll(state) {
+            document.querySelectorAll('#daysList input[type="checkbox"]').forEach(cb => cb.checked = state);
+          }
+
+          function saveDays() {
+            const chosen = Array.from(document.querySelectorAll('#daysList input[type="checkbox"]:checked')).map(cb => cb.value);
+            google.script.run.withSuccessHandler(() => google.script.host.close()).applySelectedDays(chosen);
+          }
+        </script>
+      </body>
+    </html>
+  `).setWidth(360).setHeight(390);
+
+  SpreadsheetApp.getUi().showModalDialog(html, 'Pick Days');
+}
+
+function applySelectedDays(chosenDays) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = getOrCreateSheet_(ss, CONFIG.TABS.CONTROL);
+  sh.getRange('B3').setValue((!chosenDays || !chosenDays.length) ? '' : chosenDays.join(', '));
+  clearJobState_();
+}
+
+function refreshControlOptions() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  clearDaysCache_(ss);
+  clearOutputAndControl_(ss);
+  setupControlSheet_(true);
+  ss.toast('Setup ready.', 'QCA4 Tools', 3);
+}
+
+function setupControlSheet_(forceResetReasons) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = getOrCreateSheet_(ss, CONFIG.TABS.CONTROL);
+
+  sheet.getRange('A1:B3').setValues([
+    ['Setting', 'Value'],
+    ['Warehouse', CONFIG.WAREHOUSE],
+    ['Days', '']
+  ]);
+  sheet.getRange('B3').clearDataValidations();
+  sheet.getRange('D1:F1').setValues([['Enabled', 'Reason', 'Tier']]);
+
+  const defaultSet = new Set(CONFIG.DEFAULT_ENABLED_REASONS.map(normalizeReason_));
+  const existingMap = new Map();
+  const lastRow = sheet.getLastRow();
+  if (!forceResetReasons && lastRow >= 2) {
+    const existing = sheet.getRange(2, 4, Math.min(lastRow - 1, CONFIG.ALL_REASONS.length + 5), 2).getValues();
+    existing.forEach(r => {
+      const reasonName = String(r[1] || '').trim();
+      if (reasonName) existingMap.set(normalizeReason_(reasonName), Boolean(r[0]));
+    });
+  }
+
+  const rows = CONFIG.ALL_REASONS.map(reason => {
+    const key = normalizeReason_(reason);
+    const isDefault = defaultSet.has(key);
+    const enabled = forceResetReasons ? isDefault : (existingMap.has(key) ? existingMap.get(key) : isDefault);
+    return [enabled, reason, isDefault ? 'Core' : 'Extra'];
+  });
+
+  const clearRows = Math.max(lastRow - 1, rows.length);
+  sheet.getRange(2, 4, clearRows, 3).clearContent().clearDataValidations();
+  sheet.getRange(2, 4, rows.length, 3).setValues(rows);
+
+  const cbRule = SpreadsheetApp.newDataValidation().requireCheckbox().build();
+  sheet.getRange(2, 4, rows.length, 1).setDataValidation(cbRule);
+
+  sheet.setFrozenRows(1);
+  sheet.setColumnWidths(1, 2, 220);
+  sheet.setColumnWidth(4, 80);
+  sheet.setColumnWidth(5, 340);
+  sheet.setColumnWidth(6, 80);
+}
+
+function getConcessionSheet_(ss) {
+  const main = ss.getSheetByName(CONFIG.TABS.RAW_CONCESSION);
+  if (main && main.getLastRow() >= 2) return main;
+  return main || ss.getSheetByName(CONFIG.TABS.RAW_CONCESSION_FALLBACK);
+}
+
+function extractAvailableDays_(ss, tz) {
+  const concSheet = getConcessionSheet_(ss);
+  if (!concSheet || concSheet.getLastRow() < 2) return [];
+
+  const lastRow = concSheet.getLastRow();
+  const lastCol = Math.min(concSheet.getLastColumn(), 10);
+  const cache = CacheService.getDocumentCache();
+  const cacheKey = `QCA4_DAYS_${concSheet.getSheetId()}_${lastRow}_${CONFIG.DAYS_PICKER_LIMIT}`;
+  const cachedJson = cache.get(cacheKey);
+  if (cachedJson) {
+    try { return JSON.parse(cachedJson); } catch (e) {}
+  }
+
+  const headers = concSheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const idx = mapHeaders_(headers);
+  const dayCol = col_(idx, ['ship_day', 'date']);
+  if (dayCol === -1) return [];
+  const whCol = col_(idx, ['warehouse_id', 'warehouse', 'warehouseid']);
+  const targetWh = normalizeKey_(CONFIG.WAREHOUSE);
+
+  const dayVals = concSheet.getRange(2, dayCol + 1, lastRow - 1, 1).getValues();
+  const whVals = whCol >= 0 ? concSheet.getRange(2, whCol + 1, lastRow - 1, 1).getValues() : null;
+
+  const isoMap = new Map();
+  for (let i = 0; i < dayVals.length; i++) {
+    if (whVals && normalizeKey_(whVals[i][0]) !== targetWh) continue;
+    const raw = dayVals[i][0];
+    if (!raw) continue;
+    const iso = toIsoDay_(raw, tz);
+    if (!iso || isoMap.has(iso)) continue;
+    const label = formatDayLabel_(raw, tz);
+    if (label) isoMap.set(iso, label);
+  }
+
+  const result = Array.from(isoMap.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-CONFIG.DAYS_PICKER_LIMIT)
+    .map(entry => entry[1]);
+
+  try { cache.put(cacheKey, JSON.stringify(result), 600); } catch (e) {}
+  return result;
+}
+
+function cleanId_(v) {
+  return String(v || '').trim().replace(/^['"]+|['"]+$/g, '').replace(/\s+/g, '');
+}
+
+function processDailyData() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) {
+    SpreadsheetApp.getActiveSpreadsheet().toast('Another run is in progress.', 'QCA4 Tools', 3);
+    return;
+  }
+
+  try {
+    const t0 = Date.now();
+    const TIME_BUDGET_MS = 280000;
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const tz = ss.getSpreadsheetTimeZone() || 'Africa/Cairo';
+    const control = readControl_(ss);
+
+    const concSheet = getConcessionSheet_(ss);
+    const outSheet = ss.getSheetByName(CONFIG.TABS.RAW_OUTBOUND);
+
+    if (!concSheet || concSheet.getLastRow() < 2) {
+      SpreadsheetApp.getUi().alert('Raw_Concession is empty.');
+      return;
+    }
+
+    if (!control.allDays && control.targetDays.size === 0) {
+      SpreadsheetApp.getUi().alert('Total lines to process today: 0');
+      return;
+    }
+
+    const cLastRow = concSheet.getLastRow();
+    const cLastCol = Math.min(concSheet.getLastColumn(), 20);
+    const concData = concSheet.getRange(1, 1, cLastRow, cLastCol).getValues();
+    const cIdx = mapHeaders_(concData[0]);
+
+    const colWh = col_(cIdx, ['warehouse_id', 'warehouse', 'warehouseid']);
+    const colDay = col_(cIdx, ['ship_day', 'date']);
+    const colReason = col_(cIdx, ['concession_reason', 'reason']);
+    const colOrder = col_(cIdx, ['conceded_order_id', 'order_id', 'referenceidvalue', 'referenceid']);
+    const colAsin = col_(cIdx, ['asin']);
+    const colProd = col_(cIdx, ['item_name', 'product', 'producttitle']);
+    const colPicker = col_(cIdx, ['picker_id', 'picker', 'user']);
+
+    const targetWh = normalizeKey_(control.warehouse);
+    const dayCache = new Map();
+    const seenOrderIds = new Set();
+    const filtered = [];
+
+    for (let i = 1; i < concData.length; i++) {
+      const row = concData[i];
+      const orderId = colOrder >= 0 ? cleanId_(row[colOrder]) : '';
+      const asin = colAsin >= 0 ? cleanId_(row[colAsin]).toUpperCase() : '';
+      if (!orderId || !asin) continue;
+
+      if (colWh >= 0 && normalizeKey_(row[colWh]) !== targetWh) continue;
+
+      const rawDay = colDay >= 0 ? row[colDay] : '';
+      const rawDayKey = rawDay instanceof Date ? rawDay.getTime() : String(rawDay || '').trim();
+      let cached = dayCache.get(rawDayKey);
+      if (!cached) {
+        const label = formatDayLabel_(rawDay, tz);
+        cached = { label, iso: toIsoDay_(rawDay, tz), sortTs: parseDateSortValue_(rawDay, label) };
+        dayCache.set(rawDayKey, cached);
+      }
+
+      if (!control.allDays && (!cached.iso || !control.targetDays.has(cached.iso))) continue;
+
+      const origReason = colReason >= 0 ? String(row[colReason] || '').trim() : '';
+      if (!control.enabledReasons.has(normalizeReason_(origReason))) continue;
+
+      const orderKey = orderId.toLowerCase();
+      if (seenOrderIds.has(orderKey)) continue;
+      seenOrderIds.add(orderKey);
+
+      filtered.push({
+        shipDayStr: cached.label,
+        shipIso: cached.iso,
+        daySortTs: cached.sortTs,
+        orderId,
+        orderKey,
+        asin,
+        origReason,
+        product: colProd >= 0 ? String(row[colProd] || '').trim() : '',
+        picker: colPicker >= 0 ? String(row[colPicker] || '').trim() : ''
+      });
+    }
+
+    const neededOrderMap = new Map(filtered.map(item => [item.orderKey, item]));
+    const props = PropertiesService.getScriptProperties();
+    const outLastRow = outSheet ? outSheet.getLastRow() : 0;
+    const outFirst = outLastRow > 1 ? String(outSheet.getRange(2, 1, 1, Math.min(outSheet.getLastColumn(), 6)).getValues()[0].join('|')) : '';
+    const outLast = outLastRow > 1 ? String(outSheet.getRange(outLastRow, 1, 1, Math.min(outSheet.getLastColumn(), 6)).getValues()[0].join('|')) : '';
+    const signature = `${targetWh}|${Array.from(control.targetDays).sort().join(',')}|${filtered.length}|${outLastRow}|${outFirst}|${outLast}`;
+
+    let state = null;
+    try {
+      const rawState = props.getProperty('QCA4_JOB_STATE');
+      if (rawState) state = JSON.parse(rawState);
+    } catch (e) { state = null; }
+
+    if (!state || state.signature !== signature) {
+      state = { signature, outRowCursor: 2, outboundMap: {} };
+    }
+
+    const outboundMap = new Map(Object.entries(state.outboundMap || {}));
+    let hitTimeBudget = false;
+
+    if (outSheet && outLastRow >= 2 && neededOrderMap.size > 0 && state.outRowCursor <= outLastRow) {
+      const oLastCol = Math.min(outSheet.getLastColumn(), 20);
+      const headers = outSheet.getRange(1, 1, 1, oLastCol).getValues()[0];
+      const idx = mapHeaders_(headers);
+
+      const colOWh = col_(idx, ['warehouseid', 'warehouse', 'warehouse_id']);
+      const colOProc = col_(idx, ['process']);
+      const colORefType = col_(idx, ['referenceidtype', 'referencetype', 'reference_type']);
+      const colORef = col_(idx, ['referenceidvalue', 'referenceid', 'order_id', 'conceded_order_id']);
+      const colOAsin = col_(idx, ['asin']);
+      const colOTs = col_(idx, ['timestamp', 'pick_timestamp']);
+      const colOLoc = col_(idx, ['locationid', 'location', 'pick_location']);
+      const colOQty = col_(idx, ['quantity', 'qty']);
+
+      while (state.outRowCursor <= outLastRow) {
+        if (Date.now() - t0 > TIME_BUDGET_MS) {
+          hitTimeBudget = true;
+          break;
+        }
+
+        const chunkSize = Math.min(CONFIG.OUTBOUND_BATCH_ROWS, outLastRow - state.outRowCursor + 1);
+        const chunk = outSheet.getRange(state.outRowCursor, 1, chunkSize, oLastCol).getValues();
+
+        for (let r = 0; r < chunk.length; r++) {
+          const row = chunk[r];
+          if (colOWh >= 0 && normalizeKey_(row[colOWh]) !== targetWh) continue;
+          const proc = colOProc >= 0 ? normalizeKey_(row[colOProc]) : '';
+          if (proc && !proc.includes('outbound')) continue;
+          const refType = colORefType >= 0 ? normalizeKey_(row[colORefType]) : '';
+          if (refType && !refType.includes('customer_order')) continue;
+
+          const orderId = colORef >= 0 ? cleanId_(row[colORef]) : '';
+          if (!orderId) continue;
+          const orderKey = orderId.toLowerCase();
+          const targetItem = neededOrderMap.get(orderKey);
+          if (!targetItem) continue;
+
+          const asin = colOAsin >= 0 ? cleanId_(row[colOAsin]).toUpperCase() : '';
+          const parsed = parseTimestamp_(colOTs >= 0 ? row[colOTs] : '', tz);
+          const rowIso = parsed.isoDate;
+          const rowTs = rowIso ? Date.parse(`${rowIso}T${parsed.timeStr || '00:00:00'}`) : 0;
+          const shipTs = targetItem.shipIso ? Date.parse(`${targetItem.shipIso}T23:59:59`) : 0;
+          const dayDiff = (rowTs && shipTs) ? Math.abs(shipTs - rowTs) : Number.MAX_SAFE_INTEGER;
+
+          const score = (asin && asin === targetItem.asin ? 2 : 0) + (rowIso && targetItem.shipIso && rowIso === targetItem.shipIso ? 1 : 0);
+          const prev = outboundMap.get(orderKey);
+          if (!prev || score > prev.score || (score === prev.score && dayDiff < prev.dayDiff)) {
+            outboundMap.set(orderKey, {
+              score,
+              dayDiff,
+              outboundDate: parsed.dateStr,
+              pickTime: parsed.timeStr,
+              location: colOLoc >= 0 ? String(row[colOLoc] || '').trim() : '',
+              quantity: colOQty >= 0 ? row[colOQty] : ''
+            });
+          }
+        }
+
+        state.outRowCursor += chunkSize;
+      }
+    }
+
+    if (hitTimeBudget) {
+      state.outboundMap = Object.fromEntries(outboundMap);
+      props.setProperty('QCA4_JOB_STATE', JSON.stringify(state));
+      const pct = outLastRow > 1 ? Math.min(99, Math.round(((state.outRowCursor - 1) / outLastRow) * 100)) : 0;
+      SpreadsheetApp.getUi().alert(`Scanned ${pct}%. Run again to finish.`);
+      return;
+    }
+
+    clearJobState_();
+
+    let matchedCount = 0;
+    const enriched = filtered.map(item => {
+      const match = outboundMap.get(item.orderKey);
+      if (match) matchedCount++;
+      const pickTimeAdj = match ? normalizeTimeDisplay_(subtractSecondsFromTime_(match.pickTime, CONFIG.PICK_OFFSET_SECONDS)) : '';
+      const pickSec = match ? parseTimeToSeconds_(match.pickTime) : 0;
+      return { item, match, pickTimeAdj, pickSec };
+    });
+
+    enriched.sort((a, b) => {
+      if (a.item.daySortTs !== b.item.daySortTs) {
+        return CONFIG.SORT_DESCENDING ? (b.item.daySortTs - a.item.daySortTs) : (a.item.daySortTs - b.item.daySortTs);
+      }
+      return CONFIG.SORT_DESCENDING ? (b.pickSec - a.pickSec) : (a.pickSec - b.pickSec);
+    });
+
+    const validationRows = new Array(enriched.length);
+    const builderRows = new Array(enriched.length);
+
+    for (let i = 0; i < enriched.length; i++) {
+      const { item, match, pickTimeAdj } = enriched[i];
+      validationRows[i] = [item.shipDayStr, item.orderId, item.asin, item.product, item.origReason, item.picker];
+      builderRows[i] = [
+        item.shipDayStr, item.orderId, item.asin, item.product, item.picker,
+        match ? match.outboundDate : '',
+        pickTimeAdj,
+        match ? match.location : '',
+        match ? match.quantity : ''
+      ];
+    }
+
+    writeOutput_(ss, CONFIG.TABS.READY_VALIDATION, CONFIG.VALIDATION_HEADERS, validationRows);
+    writeOutput_(ss, CONFIG.TABS.READY_BUILDER, CONFIG.BUILDER_HEADERS, builderRows);
+
+    const missingCount = validationRows.length - matchedCount;
+    SpreadsheetApp.getUi().alert(
+      `Total unique orders: ${validationRows.length}\nMatched Outbound: ${matchedCount}\nMissing Outbound: ${missingCount}`
+    );
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function toIsoDay_(val, tz) {
+  const zone = tz || 'Africa/Cairo';
+  if (val instanceof Date && !isNaN(val.getTime())) return Utilities.formatDate(val, zone, 'yyyy-MM-dd');
+  const s = String(val || '').trim();
+  if (!s) return '';
+  const mAmPm = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (mAmPm) return `${mAmPm[3]}-${mAmPm[1].padStart(2, '0')}-${mAmPm[2].padStart(2, '0')}`;
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+  const parsed = new Date(s.replace(',', ''));
+  return !isNaN(parsed.getTime()) ? Utilities.formatDate(parsed, zone, 'yyyy-MM-dd') : '';
+}
+
+function parseSelectedDaysSet_(rawText, tz) {
+  const set = new Set();
+  const text = String(rawText || '').trim();
+  if (!text) return set;
+  const dateMatches = text.match(/\b[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}\b|\b\d{4}-\d{1,2}-\d{1,2}\b/g);
+  if (dateMatches && dateMatches.length) {
+    dateMatches.forEach(token => {
+      const iso = toIsoDay_(token, tz);
+      if (iso) set.add(iso);
+    });
+    return set;
+  }
+  text.split(/[,;\n]+/).forEach(part => {
+    const iso = toIsoDay_(part.trim(), tz);
+    if (iso) set.add(iso);
+  });
+  return set;
+}
+
+function subtractSecondsFromTime_(timeStr, offsetSec) {
+  const s = String(timeStr || '').trim();
+  const match = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return s;
+  let totalSec = (parseInt(match[1], 10) * 3600) + (parseInt(match[2], 10) * 60) + (match[3] ? parseInt(match[3], 10) : 0);
+  totalSec = (totalSec - offsetSec) % 86400;
+  if (totalSec < 0) totalSec += 86400;
+  return `${String(Math.floor(totalSec / 3600)).padStart(2, '0')}:${String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0')}:${String(totalSec % 60).padStart(2, '0')}`;
+}
+
+function parseTimeToSeconds_(timeStr) {
+  const s = String(timeStr || '').trim();
+  const match = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return 0;
+  return (parseInt(match[1], 10) * 3600) + (parseInt(match[2], 10) * 60) + (match[3] ? parseInt(match[3], 10) : 0);
+}
+
+function parseDateSortValue_(rawDay, label) {
+  if (rawDay instanceof Date && !isNaN(rawDay.getTime())) {
+    return new Date(rawDay.getFullYear(), rawDay.getMonth(), rawDay.getDate()).getTime();
+  }
+  const parsed = Date.parse(String(label || rawDay || '').replace(',', '').trim());
+  return isNaN(parsed) ? 0 : parsed;
+}
+
+function excelSerialToDate_(serial) {
+  return new Date((Number(serial) - 25569) * 86400 * 1000);
+}
+
+function formatLiteralMonthDayYear_(yyyy, mm, dd) {
+  const months = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+  const mIdx = Math.max(0, Math.min(11, parseInt(mm, 10) - 1));
+  return `${months[mIdx]} ${String(dd).padStart(2, '0')}, ${yyyy}`;
+}
+
+function parseTimestamp_(ts, tz) {
+  const zone = tz || 'Africa/Cairo';
+
+  if (typeof ts === 'number' && !isNaN(ts) && ts > 20000 && ts < 80000) {
+    const d = excelSerialToDate_(ts);
+    return {
+      isoDate: Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd'),
+      dateStr: Utilities.formatDate(d, 'UTC', 'MMMM dd, yyyy'),
+      timeStr: Utilities.formatDate(d, 'UTC', 'HH:mm:ss')
+    };
+  }
+
+  if (ts instanceof Date && !isNaN(ts.getTime())) {
+    return {
+      isoDate: Utilities.formatDate(ts, zone, 'yyyy-MM-dd'),
+      dateStr: Utilities.formatDate(ts, zone, 'MMMM dd, yyyy'),
+      timeStr: Utilities.formatDate(ts, zone, 'HH:mm:ss')
+    };
+  }
+
+  const s = String(ts || '').trim();
+  if (!s) return { isoDate: '', dateStr: '', timeStr: '' };
+
+  const mAmPm = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  if (mAmPm) {
+    let hh = parseInt(mAmPm[4], 10);
+    const ap = mAmPm[7].toUpperCase();
+    if (ap === 'PM' && hh < 12) hh += 12;
+    if (ap === 'AM' && hh === 12) hh = 0;
+    const yyyy = mAmPm[3];
+    const mm = mAmPm[1].padStart(2, '0');
+    const dd = mAmPm[2].padStart(2, '0');
+    return {
+      isoDate: `${yyyy}-${mm}-${dd}`,
+      dateStr: formatLiteralMonthDayYear_(yyyy, mm, dd),
+      timeStr: `${String(hh).padStart(2, '0')}:${mAmPm[5]}:${(mAmPm[6] || '00').padStart(2, '0')}`
+    };
+  }
+
+  const mIso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[T\s]+(\d{1,2}:\d{2}(?::\d{2})?)/);
+  if (mIso) {
+    const yyyy = mIso[1];
+    const mm = mIso[2].padStart(2, '0');
+    const dd = mIso[3].padStart(2, '0');
+    const tp = mIso[4].split(':');
+    return {
+      isoDate: `${yyyy}-${mm}-${dd}`,
+      dateStr: formatLiteralMonthDayYear_(yyyy, mm, dd),
+      timeStr: `${tp[0].padStart(2, '0')}:${tp[1]}:${(tp[2] || '00').padStart(2, '0')}`
+    };
+  }
+
+  const parts = s.split(/\s+/);
+  const isoDate = toIsoDay_(parts[0], zone);
+  return { isoDate, dateStr: parts[0] || '', timeStr: parts[1] || '' };
+}
+
+function readControl_(ss) {
+  const tz = ss.getSpreadsheetTimeZone() || 'Africa/Cairo';
+  const sh = ss.getSheetByName(CONFIG.TABS.CONTROL);
+  const result = {
+    warehouse: CONFIG.WAREHOUSE,
+    allDays: false,
+    targetDays: new Set(),
+    enabledReasons: new Set(CONFIG.DEFAULT_ENABLED_REASONS.map(normalizeReason_))
+  };
+  if (!sh || sh.getLastRow() < 2) return result;
+
+  const wh = String(sh.getRange('B2').getValue() || '').trim();
+  if (wh) result.warehouse = wh;
+
+  const selectedDays = String(sh.getRange('B3').getValue() || '').trim();
+  if (normalizeKey_(selectedDays) === 'all') {
+    result.allDays = true;
+  } else if (selectedDays) {
+    result.targetDays = parseSelectedDaysSet_(selectedDays, tz);
+  }
+
+  const lastRow = sh.getLastRow();
+  if (lastRow >= 2) {
+    const reasonVals = sh.getRange(2, 4, Math.min(lastRow - 1, CONFIG.ALL_REASONS.length + 5), 2).getValues();
+    const picked = new Set();
+    let sawAny = false;
+    reasonVals.forEach(r => {
+      const reason = String(r[1] || '').trim();
+      if (!reason) return;
+      sawAny = true;
+      if (Boolean(r[0]) === true) picked.add(normalizeReason_(reason));
+    });
+    if (sawAny) result.enabledReasons = picked;
+  }
+  return result;
+}
+
+function clearRawTabs() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  clearDaysCache_(ss);
+  [CONFIG.TABS.RAW_CONCESSION, CONFIG.TABS.RAW_OUTBOUND].forEach(name => {
+    const sh = ss.getSheetByName(name);
+    if (sh) sh.clearContents();
+  });
+  clearJobState_();
+  ss.toast('Raw tabs cleared.', 'QCA4 Tools', 3);
+}
+
+function writeOutput_(ss, tabName, headers, rows) {
+  const sh = getOrCreateSheet_(ss, tabName);
+  sh.clearContents();
+  sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+  if (rows.length > 0) sh.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  if (tabName === CONFIG.TABS.READY_BUILDER && rows.length > 0) {
+    sh.getRange(2, 7, rows.length, 1).setNumberFormat('@');
+  }
+  sh.setFrozenRows(1);
+  sh.autoResizeColumns(1, headers.length);
+}
+
+function getOrCreateSheet_(ss, name) {
+  return ss.getSheetByName(name) || ss.insertSheet(name);
+}
+
+function mapHeaders_(headerRow) {
+  const map = {};
+  headerRow.forEach((h, i) => {
+    const key = normalizeKey_(h);
+    if (key) map[key] = i;
+  });
+  return map;
+}
+
+function col_(map, candidates) {
+  for (const c of candidates) {
+    if (c in map) return map[c];
+  }
+  return -1;
+}
+
+function normalizeKey_(v) {
+  return String(v || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+
+function normalizeReason_(v) {
+  return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function formatDayLabel_(val, tz) {
+  const zone = tz || 'Africa/Cairo';
+  if (typeof val === 'number' && !isNaN(val) && val > 20000 && val < 80000) {
+    return Utilities.formatDate(excelSerialToDate_(val), 'UTC', 'MMM dd, yyyy');
+  }
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, zone, 'MMM dd, yyyy');
+  }
+  return String(val || '').trim();
+}

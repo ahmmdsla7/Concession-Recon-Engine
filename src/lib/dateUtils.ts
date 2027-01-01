@@ -15,6 +15,21 @@ const SHORT_MONTHS = [
   'Dec',
 ] as const;
 
+const LONG_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
 const MONTH_NAME_MAP: Record<string, number> = {
   jan: 1,
   january: 1,
@@ -273,9 +288,9 @@ export function parseOutboundTimestamp(value: unknown): string | null {
     }
   }
 
-  // MM/DD/YYYY [HH:MM[:SS] [AM|PM]]
+  // MM/DD/YYYY[,] [HH:MM[:SS] [AM|PM]] (matches "12/27/2026, 1:39:45 AM")
   const usMatch =
-    /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i.exec(
+    /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4}),?(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i.exec(
       raw,
     );
   if (usMatch) {
@@ -349,19 +364,27 @@ export function getTodayCairoIso(): string {
   return parts ? partsToIsoDate(parts) : new Date().toISOString().slice(0, 10);
 }
 
+/** Formats "YYYY-MM-DD" into "MMMM dd, yyyy" (exact Code.gs formatLiteralMonthDayYear_). */
+export function formatLiteralMonthDayYear(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!m) return isoDate;
+  const monthIdx = Math.max(0, Math.min(11, Number(m[2]) - 1));
+  return `${LONG_MONTHS[monthIdx]} ${pad2(Number(m[3]))}, ${m[1]}`;
+}
+
 /**
- * Strips any time/timestamp component from an Outbound column value,
- * returning date-only "YYYY-MM-DD" (or the trimmed raw value if non-date text).
+ * Strips any time/timestamp component from an Outbound column value and formats
+ * it as literal "MMMM dd, yyyy" (exact Code.gs Ready_Builder Outbound format).
  */
 export function extractOutboundDateOnly(value: string): string {
   const raw = String(value ?? '').trim();
   if (!raw) return '';
   const isoPrefix = /^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$/.exec(raw);
-  if (isoPrefix) return isoPrefix[1];
+  if (isoPrefix) return formatLiteralMonthDayYear(isoPrefix[1]);
   const parsedTs = parseOutboundTimestamp(raw);
-  if (parsedTs) return parsedTs.slice(0, 10);
+  if (parsedTs) return formatLiteralMonthDayYear(parsedTs.slice(0, 10));
   const parsedIso = parseConcessionIsoDate(raw);
-  if (parsedIso) return parsedIso;
+  if (parsedIso) return formatLiteralMonthDayYear(parsedIso);
   return raw;
 }
 

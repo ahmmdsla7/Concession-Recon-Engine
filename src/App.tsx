@@ -14,6 +14,7 @@ import {
   DEFAULT_BRANCH,
   normalizeBranchCode,
 } from './constants';
+import { useI18n } from './i18n';
 import { createSampleFilePayloads, downloadSampleFixtures } from './lib/sampleData';
 import {
   clearBranchAll,
@@ -57,6 +58,7 @@ interface ToastState {
 }
 
 export function App() {
+  const { t } = useI18n();
   const [hydrating, setHydrating] = useState(true);
   const [branches, setBranches] = useState<string[]>([DEFAULT_BRANCH]);
   const [branchState, setBranchState] = useState<BranchState>(() =>
@@ -79,8 +81,8 @@ export function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timer);
   }, [toast]);
 
   // Initial IndexedDB hydration
@@ -98,7 +100,9 @@ export function App() {
         if (!cancelled) {
           showToast(
             'error',
-            err instanceof Error ? err.message : 'تعذر تحميل البيانات المحفوظة محلياً.',
+            err instanceof Error
+              ? err.message
+              : t('Failed to load locally saved data.', 'تعذر تحميل البيانات المحفوظة محلياً.'),
           );
         }
       } finally {
@@ -109,7 +113,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [showToast]);
+  }, [showToast, t]);
 
   const handleSelectBranch = useCallback(
     async (code: string) => {
@@ -122,10 +126,10 @@ export function App() {
         setMissingOnly(false);
         await saveAppMeta({ branches, activeBranch: target });
       } catch {
-        showToast('error', `تعذر تبديل الفرع إلى ${target}.`);
+        showToast('error', t(`Failed to switch to branch ${target}.`, `تعذر تبديل الفرع إلى ${target}.`));
       }
     },
-    [branchState.branch, branches, busy, showToast],
+    [branchState.branch, branches, busy, showToast, t],
   );
 
   const handleAddBranch = useCallback(
@@ -145,10 +149,10 @@ export function App() {
         saveAppMeta({ branches: nextBranches, activeBranch: code }),
         saveFullBranchState(nextState),
       ]);
-      showToast('success', `تم إنشاء الفرع ${code} وتفعيله.`);
+      showToast('success', t(`Branch ${code} created and activated.`, `تم إنشاء الفرع ${code} وتفعيله.`));
       return null;
     },
-    [branches, handleSelectBranch, showToast],
+    [branches, handleSelectBranch, showToast, t],
   );
 
   const handleUpdateConfig = useCallback(
@@ -164,7 +168,10 @@ export function App() {
       if (payloads.length === 0) {
         if (rejectedNames.length > 0) {
           setWarnings([
-            `تم تجاهل ملفات بصيغة غير مدعومة (المسموح: .xlsx, .xls, .csv): ${rejectedNames.join(', ')}`,
+            t(
+              `Skipped unsupported files (allowed: .xlsx, .xls, .csv): ${rejectedNames.join(', ')}`,
+              `تم تجاهل ملفات بصيغة غير مدعومة (المسموح: .xlsx, .xls, .csv): ${rejectedNames.join(', ')}`,
+            ),
           ]);
         }
         return;
@@ -173,10 +180,18 @@ export function App() {
       setBusy(true);
       setWarnings(
         rejectedNames.length > 0
-          ? [`تم تجاهل ملفات غير مدعومة: ${rejectedNames.join(', ')}`]
+          ? [
+              t(
+                `Skipped unsupported files: ${rejectedNames.join(', ')}`,
+                `تم تجاهل ملفات غير مدعومة: ${rejectedNames.join(', ')}`,
+              ),
+            ]
           : [],
       );
-      setProgress({ percent: 5, message: 'تجهيز الملفات للتحليل...' });
+      setProgress({
+        percent: 5,
+        message: t('Preparing files for parsing...', 'تجهيز الملفات للتحليل...'),
+      });
 
       try {
         const res = await reconWorker.importFiles(
@@ -241,18 +256,23 @@ export function App() {
         const parts: string[] = [];
         if (res.concessionStats) parts.push(`Concession: +${res.concessionStats.kept}`);
         if (res.outboundStats) parts.push(`Outbound: +${res.outboundStats.kept}`);
-        showToast('success', `تم الاستيراد بنجاح (${parts.join(' · ')})`);
+        showToast(
+          'success',
+          t(`Import completed (${parts.join(' · ')})`, `تم الاستيراد بنجاح (${parts.join(' · ')})`),
+        );
       } catch (err) {
         showToast(
           'error',
-          err instanceof Error ? err.message : 'فشل تحليل الملفات المحددة.',
+          err instanceof Error
+            ? err.message
+            : t('Failed to parse selected files.', 'فشل تحليل الملفات المحددة.'),
         );
       } finally {
         setBusy(false);
         setProgress(null);
       }
     },
-    [branchState, showToast],
+    [branchState, showToast, t],
   );
 
   const handleImportFiles = useCallback(
@@ -281,7 +301,10 @@ export function App() {
     if (busy || branchState.rawConcession.rows.length === 0) return;
     setActiveStep('results');
     setBusy(true);
-    setProgress({ percent: 5, message: 'بدء عملية المطابقة اليومية...' });
+    setProgress({
+      percent: 5,
+      message: t('Starting daily reconciliation...', 'بدء عملية المطابقة اليومية...'),
+    });
 
     try {
       const output = await reconWorker.reconcile(
@@ -298,12 +321,17 @@ export function App() {
       setMissingOnly(false);
       setSummaryModal(output.summary);
     } catch (err) {
-      showToast('error', err instanceof Error ? err.message : 'فشل تشغيل المطابقة.');
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : t('Reconciliation failed.', 'فشل تشغيل المطابقة.'),
+      );
     } finally {
       setBusy(false);
       setProgress(null);
     }
-  }, [branchState, busy, showToast]);
+  }, [branchState, busy, showToast, t]);
 
   const handleConfirmClear = useCallback(async () => {
     if (!pendingClear) return;
@@ -315,7 +343,7 @@ export function App() {
       if (action === 'output') {
         await clearBranchOutput(branch);
         setBranchState((prev) => ({ ...prev, output: null }));
-        showToast('success', `تم مسح نتائج الفرع ${branch}.`);
+        showToast('success', t(`Cleared outputs for ${branch}.`, `تم مسح نتائج الفرع ${branch}.`));
       } else if (action === 'raw') {
         await clearBranchRaw(branch);
         setBranchState((prev) => ({
@@ -324,7 +352,7 @@ export function App() {
           rawOutbound: createEmptyRawOutbound(),
         }));
         setWarnings([]);
-        showToast('success', `تم مسح البيانات الخام للفرع ${branch}.`);
+        showToast('success', t(`Cleared raw data for ${branch}.`, `تم مسح البيانات الخام للفرع ${branch}.`));
       } else {
         await clearBranchAll(branch);
         setBranchState((prev) => ({
@@ -335,19 +363,31 @@ export function App() {
         }));
         setWarnings([]);
         setMissingOnly(false);
-        showToast('success', `تم مسح كافة بيانات الفرع ${branch} (مع الإبقاء على الإعدادات).`);
+        showToast(
+          'success',
+          t(
+            `Cleared all raw & output data for ${branch} (settings kept).`,
+            `تم مسح كافة بيانات الفرع ${branch} (مع الإبقاء على الإعدادات).`,
+          ),
+        );
       }
     } catch {
-      showToast('error', 'تعذر تنفيذ عملية المسح.');
+      showToast('error', t('Failed to clear data.', 'تعذر تنفيذ عملية المسح.'));
     }
-  }, [branchState.branch, pendingClear, showToast]);
+  }, [branchState.branch, pendingClear, showToast, t]);
 
   const handleConfirmResetDefaults = useCallback(() => {
     setConfirmResetOpen(false);
     const defaults = createDefaultConfig();
     handleUpdateConfig(defaults);
-    showToast('success', 'تمت إعادة الإعدادات إلى القيم الافتراضية (14 سبباً أساسياً).');
-  }, [handleUpdateConfig, showToast]);
+    showToast(
+      'success',
+      t(
+        'Reset settings to defaults (14 Core reasons enabled).',
+        'تمت إعادة الإعدادات إلى القيم الافتراضية (14 سبباً أساسياً).',
+      ),
+    );
+  }, [handleUpdateConfig, showToast, t]);
 
   const handleImportSnapshot = useCallback(
     async (snapshot: BranchSnapshot, target: 'active' | 'snapshot-branch') => {
@@ -370,26 +410,41 @@ export function App() {
       setBranchState(nextState);
       setWarnings([]);
       setMissingOnly(false);
-      showToast('success', `تم استيراد النسخة الاحتياطية إلى الفرع ${targetBranch}.`);
+      showToast(
+        'success',
+        t(
+          `Imported backup snapshot into branch ${targetBranch}.`,
+          `تم استيراد النسخة الاحتياطية إلى الفرع ${targetBranch}.`,
+        ),
+      );
     },
-    [branchState.branch, branches, showToast],
+    [branchState.branch, branches, showToast, t],
   );
 
   const clearModalMeta: Record<ClearAction, { title: string; desc: string; label: string }> = {
     output: {
-      title: 'مسح النتائج (Clear Output)',
-      desc: `سيتم حذف جدولي Ready_Validation و Ready_Builder للفرع ${branchState.branch} فقط، مع بقاء البيانات الخام والإعدادات.`,
-      label: 'مسح النتائج',
+      title: t('Clear Output', 'مسح النتائج (Clear Output)'),
+      desc: t(
+        `Removes Ready_Validation and Ready_Builder outputs for branch ${branchState.branch} only. Raw imports and settings are kept.`,
+        `سيتم حذف جدولي Ready_Validation و Ready_Builder للفرع ${branchState.branch} فقط، مع بقاء البيانات الخام والإعدادات.`,
+      ),
+      label: t('Clear Output', 'مسح النتائج'),
     },
     raw: {
-      title: 'مسح البيانات الخام (Clear Raw)',
-      desc: `سيتم حذف جميع صفوف Concession و Outbound المستوردة للفرع ${branchState.branch} وسجل الاستيراد، مع بقاء آخر نتائج محفوظة.`,
-      label: 'مسح الخام',
+      title: t('Clear Raw', 'مسح البيانات الخام (Clear Raw)'),
+      desc: t(
+        `Removes all imported Concession and Outbound rows and import history for branch ${branchState.branch}. Last outputs are kept.`,
+        `سيتم حذف جميع صفوف Concession و Outbound المستوردة للفرع ${branchState.branch} وسجل الاستيراد، مع بقاء آخر نتائج محفوظة.`,
+      ),
+      label: t('Clear Raw', 'مسح الخام'),
     },
     all: {
-      title: 'مسح كافة البيانات (Clear All)',
-      desc: `سيتم حذف البيانات الخام وجميع النتائج المحفوظة للفرع ${branchState.branch} نهائياً (تبقى إعدادات الأسباب كما هي).`,
-      label: 'مسح الكل',
+      title: t('Clear All', 'مسح كافة البيانات (Clear All)'),
+      desc: t(
+        `Permanently removes all raw imports and outputs for branch ${branchState.branch}. Reason settings are kept.`,
+        `سيتم حذف البيانات الخام وجميع النتائج المحفوظة للفرع ${branchState.branch} نهائياً (تبقى إعدادات الأسباب كما هي).`,
+      ),
+      label: t('Clear All', 'مسح الكل'),
     },
   };
 
@@ -436,7 +491,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setToast(null)}
-              aria-label="إغلاق الإشعار"
+              aria-label={t('Dismiss notification', 'إغلاق الإشعار')}
               className="p-0.5 hover:opacity-75"
             >
               <X className="w-4 h-4" />
@@ -515,9 +570,12 @@ export function App() {
 
       <ConfirmModal
         open={confirmResetOpen}
-        title="إعادة الإعدادات للافتراضي (Reset to Defaults)"
-        description="سيتم إرجاع SORT_DESCENDING إلى false، و PICK_OFFSET_SECONDS إلى 10، و DAYS_PICKER_LIMIT إلى 7، وتفعيل الأسباب الأساسية الـ 14 فقط."
-        confirmLabel="إعادة للافتراضي"
+        title={t('Reset to Defaults', 'إعادة الإعدادات للافتراضي (Reset to Defaults)')}
+        description={t(
+          'Resets SORT_DESCENDING to false, PICK_OFFSET_SECONDS to 10, DAYS_PICKER_LIMIT to 7, and enables only the 14 Core concession reasons.',
+          'سيتم إرجاع SORT_DESCENDING إلى false، و PICK_OFFSET_SECONDS إلى 10، و DAYS_PICKER_LIMIT إلى 7، وتفعيل الأسباب الأساسية الـ 14 فقط.',
+        )}
+        confirmLabel={t('Reset to Defaults', 'إعادة للافتراضي')}
         onConfirm={handleConfirmResetDefaults}
         onCancel={() => setConfirmResetOpen(false)}
       />

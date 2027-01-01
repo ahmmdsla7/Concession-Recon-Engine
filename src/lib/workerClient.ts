@@ -45,7 +45,7 @@ class ReconWorkerClient {
         }
       };
       this.worker.onerror = (ev) => {
-        const err = new Error(ev.message || 'تعذر تشغيل المعالج الخلفي (Web Worker).');
+        const err = new Error(ev.message || 'Failed to run background Web Worker.');
         for (const entry of this.pending.values()) {
           entry.reject(err);
         }

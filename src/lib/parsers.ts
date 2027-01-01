@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { normalizeBranchCode, normalizeHeader, normalizeReason } from '../constants';
+import { cleanId, normalizeBranchCode, normalizeHeader, normalizeReason } from '../constants';
 import type {
   ConcessionImportStats,
   ConcessionRow,
@@ -67,7 +67,7 @@ function locateConcessionHeaderRow(matrix: unknown[][]): number {
     if (!row) continue;
     for (let c = 0; c < row.length; c++) {
       const nh = normalizeHeader(row[c]);
-      if (nh === 'warehouse_id' || nh.includes('warehouse_id')) {
+      if (nh === 'warehouse_id' || nh === 'warehouseid') {
         return r;
       }
     }
@@ -126,11 +126,11 @@ export function parseConcessionFiles(
 
   for (let fIdx = 0; fIdx < sortedFiles.length; fIdx++) {
     const file = sortedFiles[fIdx];
-    onProgress?.(fIdx / Math.max(sortedFiles.length, 1), `قراءة Concession: ${file.name}`);
+    onProgress?.(fIdx / Math.max(sortedFiles.length, 1), `Parsing Concession: ${file.name}`);
 
     const matrix = readSheetMatrix(file);
     if (matrix.length <= 1) {
-      warnings.push(`الملف "${file.name}" فارغ أو لا يحتوي صفوف بيانات.`);
+      warnings.push(`File "${file.name}" is empty or contains no data rows.`);
       continue;
     }
 
@@ -140,6 +140,7 @@ export function parseConcessionFiles(
 
     const colWh = findColIndex(normHeaders, [
       'warehouse_id',
+      'warehouseid',
       'warehouse',
       'fulfillment_center_id',
       'fc',
@@ -149,14 +150,17 @@ export function parseConcessionFiles(
     ]);
     const colDate = findColIndex(normHeaders, [
       'ship_day',
+      'date',
       'ship_date',
       'concession_date',
       'order_date',
-      'date',
       'day',
     ]);
     const colOrder = findColIndex(normHeaders, [
+      'conceded_order_id',
       'order_id',
+      'referenceidvalue',
+      'referenceid',
       'customer_order_id',
       'amazon_order_id',
       'orderid',
@@ -165,9 +169,10 @@ export function parseConcessionFiles(
     ]);
     const colAsin = findColIndex(normHeaders, ['asin', 'item_asin', 'fnsku', 'sku']);
     const colProduct = findColIndex(normHeaders, [
-      'product',
-      'product_name',
       'item_name',
+      'product',
+      'producttitle',
+      'product_name',
       'item_title',
       'title',
       'description',
@@ -181,13 +186,13 @@ export function parseConcessionFiles(
       'concession_reason_desc',
     ]);
     const colPicker = findColIndex(normHeaders, [
-      'picker',
       'picker_id',
+      'picker',
+      'user',
       'picker_login',
       'picked_by',
       'associate',
       'employee_id',
-      'user',
     ]);
     const colQty = findColIndex(normHeaders, [
       'quantity',
@@ -200,7 +205,7 @@ export function parseConcessionFiles(
 
     if (colOrder === -1 || colDate === -1) {
       warnings.push(
-        `الملف "${file.name}" قد يفتقد أعمدة أساسية (Order ID أو ship_day). تم استخدام صف العناوين #${headerIdx + 1}.`,
+        `File "${file.name}" may be missing required columns (Order ID or ship_day). Used header row #${headerIdx + 1}.`,
       );
     }
 
@@ -208,7 +213,7 @@ export function parseConcessionFiles(
       const row = matrix[r];
       if (isRowBlank(row)) continue;
 
-      const rawWh = colWh !== -1 ? cellText(row[colWh]) : targetWh;
+      const rawWh = colWh !== -1 ? cleanId(row[colWh]) : targetWh;
       const whNorm = normalizeBranchCode(rawWh);
       if (colWh !== -1 && whNorm !== targetWh) {
         skippedWh++;
@@ -222,8 +227,8 @@ export function parseConcessionFiles(
         continue;
       }
 
-      const orderId = colOrder !== -1 ? cellText(row[colOrder]) : '';
-      const asin = colAsin !== -1 ? cellText(row[colAsin]).toUpperCase() : '';
+      const orderId = colOrder !== -1 ? cleanId(row[colOrder]) : '';
+      const asin = colAsin !== -1 ? cleanId(row[colAsin]).toUpperCase() : '';
       const product = colProduct !== -1 ? cellText(row[colProduct]) : '';
       const concessionReason = colReason !== -1 ? cellText(row[colReason]) : '';
       const picker = colPicker !== -1 ? cellText(row[colPicker]) : '';
@@ -331,11 +336,11 @@ export function parseOutboundFiles(
 
   for (let fIdx = 0; fIdx < sortedFiles.length; fIdx++) {
     const file = sortedFiles[fIdx];
-    onProgress?.(fIdx / Math.max(sortedFiles.length, 1), `قراءة Outbound: ${file.name}`);
+    onProgress?.(fIdx / Math.max(sortedFiles.length, 1), `Parsing Outbound: ${file.name}`);
 
     const matrix = readSheetMatrix(file);
     if (matrix.length <= 1) {
-      warnings.push(`الملف "${file.name}" فارغ أو لا يحتوي صفوف بيانات.`);
+      warnings.push(`File "${file.name}" is empty or contains no data rows.`);
       continue;
     }
 
@@ -359,6 +364,7 @@ export function parseOutboundFiles(
     });
 
     const colWh = findColIndex(canonicalNorm, [
+      'warehouseid',
       'warehouse_id',
       'warehouse',
       'fulfillment_center_id',
@@ -376,8 +382,8 @@ export function parseOutboundFiles(
     ]);
     const colTs = findColIndex(canonicalNorm, [
       'timestamp',
-      'event_timestamp',
       'pick_timestamp',
+      'event_timestamp',
       'pick_time',
       'date_time',
       'datetime',
@@ -387,6 +393,7 @@ export function parseOutboundFiles(
       'date',
     ]);
     const colLoc = findColIndex(canonicalNorm, [
+      'locationid',
       'location',
       'pick_location',
       'source_location',
@@ -398,21 +405,24 @@ export function parseOutboundFiles(
     ]);
     const colAsin = findColIndex(canonicalNorm, ['asin', 'item_asin', 'fnsku', 'sku', 'product_id']);
     const colRefType = findColIndex(canonicalNorm, [
-      'reference_id_type',
       'referenceidtype',
+      'referencetype',
+      'reference_type',
+      'reference_id_type',
       'ref_id_type',
       'ref_type',
-      'reference_type',
     ]);
     const colRefVal = findColIndex(canonicalNorm, [
-      'reference_id_value',
       'referenceidvalue',
+      'referenceid',
+      'order_id',
+      'conceded_order_id',
+      'reference_id_value',
       'ref_id_value',
       'ref_value',
       'reference_value',
       'reference_id',
       'customer_order_id',
-      'order_id',
       'orderid',
     ]);
     const colPicker = findColIndex(canonicalNorm, [
@@ -440,7 +450,7 @@ export function parseOutboundFiles(
 
     if (colTs === -1 || colRefVal === -1) {
       warnings.push(
-        `الملف "${file.name}" قد يفتقد عمود timestamp أو referenceIdValue المطابق للعناوين القياسية.`,
+        `File "${file.name}" may be missing timestamp or referenceIdValue matching canonical headers.`,
       );
     }
 
@@ -454,14 +464,17 @@ export function parseOutboundFiles(
     for (let r = 1; r < matrix.length; r++) {
       const rawRow = matrix[r];
       if (isRowBlank(rawRow)) continue;
+      const firstCellNorm = normalizeHeader(rawRow[0]);
       if (
+        firstCellNorm === 'warehouseid' ||
+        firstCellNorm === 'warehouse_id' ||
         isRepeatedHeaderRow(rawRow, fileHeaderSig) ||
         isRepeatedHeaderRow(rawRow, canonicalHeaderSig)
       ) {
         continue;
       }
 
-      const rawWh = colWh !== -1 ? cellText(readAligned(rawRow, colWh)) : targetWh;
+      const rawWh = colWh !== -1 ? cleanId(readAligned(rawRow, colWh)) : targetWh;
       const whNorm = normalizeBranchCode(rawWh);
       if (colWh !== -1 && whNorm !== targetWh) {
         skippedWh++;
@@ -478,21 +491,22 @@ export function parseOutboundFiles(
       const timestamp = parseOutboundTimestamp(rawTs) ?? '';
 
       const location = cellText(readAligned(rawRow, colLoc));
-      const asin = cellText(readAligned(rawRow, colAsin)).toUpperCase();
+      const asin = cleanId(readAligned(rawRow, colAsin)).toUpperCase();
       const referenceIdType = cellText(readAligned(rawRow, colRefType));
-      const referenceIdValue = cellText(readAligned(rawRow, colRefVal));
+      const referenceIdValue = cleanId(readAligned(rawRow, colRefVal));
       const picker = cellText(readAligned(rawRow, colPicker));
       const explicitOutbound =
         colOutboundExplicit !== -1 ? cellText(readAligned(rawRow, colOutboundExplicit)) : '';
       const quantity = cellText(readAligned(rawRow, colQty));
 
-      // Composite key: warehouse|timestamp(0..19)|location|asin|referenceIdValue(lowercase)
+      // Composite key matching ImportDialog.html:
+      // warehouse|timestamp(0..19)|location(upper)|asin(upper)|referenceIdValue(lower)
       const dedupKey = [
         whNorm || targetWh,
         timestamp.slice(0, 19),
-        location.trim(),
+        cleanId(location).toUpperCase(),
         asin,
-        referenceIdValue.trim().toLowerCase(),
+        referenceIdValue.toLowerCase(),
       ].join('|');
 
       if (seenKeys.has(dedupKey)) {
