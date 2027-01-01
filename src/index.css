@@ -11,9 +11,9 @@
   --color-amz-amber: #FF9900;
   --color-amz-amber-soft: #FEBD69;
   --color-amz-amber-dark: #E47911;
-  --color-amz-canvas: #EAEDED;
+  --color-amz-canvas: #EEF1F3;
   --color-amz-surface: #FFFFFF;
-  --color-amz-border: #D5D9D9;
+  --color-amz-border: #D7DDE2;
   --color-amz-text: #0F1111;
   --color-amz-muted: #565959;
   --color-amz-ok: #067D62;
@@ -24,9 +24,11 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #EAEDED;
+    background-color: #EEF1F3;
     color: #0F1111;
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   html[lang="ar"] {
@@ -36,7 +38,7 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #EAEDED;
+    background-color: #EEF1F3;
     color: #0F1111;
     font-size: 14px;
     line-height: 1.5;
@@ -52,6 +54,17 @@
     outline: 2px solid #FF9900;
     outline-offset: 2px;
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 .tabular-nums {
@@ -62,4 +75,10 @@
   direction: ltr;
   unicode-bidi: isolate;
   text-align: left;
+}
+
+.card-surface {
+  background-color: #FFFFFF;
+  border: 1px solid #D7DDE2;
+  box-shadow: 0 1px 2px rgba(19, 25, 33, 0.04);
 }

@@ -19,6 +19,8 @@ export interface BranchConfig {
   copyWithHeaders: boolean;
   /** Internal schema marker so legacy placeholder reason lists migrate to Code.gs exact list. */
   reasonsSchemaVersion?: number;
+  /** Internal marker so saved configs migrate copyWithHeaders default to false once. */
+  copyHeadersDefaultVersion?: number;
 }
 
 export interface ConcessionRow {

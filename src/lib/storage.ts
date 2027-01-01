@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import {
+  COPY_HEADERS_DEFAULT_VERSION,
   createDefaultConfig,
   createEmptyRawConcession,
   createEmptyRawOutbound,
@@ -112,6 +113,8 @@ export async function loadBranchState(branchCode: string): Promise<BranchState> 
   let resolvedConfig: BranchConfig = defaults;
   if (config) {
     const needsReasonMigration = config.reasonsSchemaVersion !== REASONS_SCHEMA_VERSION;
+    const needsCopyHeaderMigration =
+      config.copyHeadersDefaultVersion !== COPY_HEADERS_DEFAULT_VERSION;
     resolvedConfig = {
       ...defaults,
       ...config,
@@ -126,9 +129,11 @@ export async function loadBranchState(branchCode: string): Promise<BranchState> 
           ? config.customReasons
           : [],
       selectedDays: Array.isArray(config.selectedDays) ? config.selectedDays : [],
+      copyWithHeaders: needsCopyHeaderMigration ? false : Boolean(config.copyWithHeaders),
       reasonsSchemaVersion: REASONS_SCHEMA_VERSION,
+      copyHeadersDefaultVersion: COPY_HEADERS_DEFAULT_VERSION,
     };
-    if (needsReasonMigration) {
+    if (needsReasonMigration || needsCopyHeaderMigration) {
       await db.put('branchConfig', resolvedConfig, branch);
     }
   }

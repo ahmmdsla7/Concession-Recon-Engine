@@ -416,7 +416,7 @@ export function SettingsModal({
                 <label className="flex items-center justify-between gap-3 cursor-pointer">
                   <div>
                     <div className="text-xs sm:text-sm font-medium text-[#0F1111]">
-                      {t('Include headers when copying TSV', 'تضمين العناوين عند نسخ TSV')}
+                      {t('Include headers when copying', 'تضمين العناوين عند النسخ')}
                     </div>
                     <div className="text-[11px] text-[#565959]">
                       {t(

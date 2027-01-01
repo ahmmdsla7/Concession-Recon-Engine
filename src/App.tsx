@@ -92,7 +92,7 @@ export function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3500);
+    const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -224,7 +224,11 @@ export function App() {
   );
 
   const runImportPayloads = useCallback(
-    async (payloads: FilePayload[], rejectedNames: string[] = []) => {
+    async (
+      payloads: FilePayload[],
+      rejectedNames: string[] = [],
+      autoRun = false,
+    ) => {
       if (payloads.length === 0) {
         if (rejectedNames.length > 0) {
           setWarnings([
@@ -259,9 +263,9 @@ export function App() {
             branch: branchState.branch,
             daysPickerLimit: branchState.config.daysPickerLimit,
             files: payloads,
-            existingConcessions: branchState.rawConcession.rows,
-            existingOutbounds: branchState.rawOutbound.rows,
-            existingOutboundHeaders: branchState.rawOutbound.canonicalHeaders,
+            existingConcessions: autoRun ? [] : branchState.rawConcession.rows,
+            existingOutbounds: autoRun ? [] : branchState.rawOutbound.rows,
+            existingOutboundHeaders: autoRun ? [] : branchState.rawOutbound.canonicalHeaders,
           },
           (percent, message) => setProgress({ percent, message }),
         );
@@ -303,20 +307,51 @@ export function App() {
           await saveBranchRawOutbound(branchState.branch, nextOutbound);
         }
 
-        setBranchState((prev) => ({
-          ...prev,
-          rawConcession: nextConcession,
-          rawOutbound: nextOutbound,
-        }));
-
         if (res.warnings.length > 0) {
           setWarnings((prev) => [...prev, ...res.warnings]);
         }
 
-        const parts: string[] = [];
-        if (res.concessionStats) parts.push(`Concession +${res.concessionStats.kept}`);
-        if (res.outboundStats) parts.push(`Outbound +${res.outboundStats.kept}`);
-        showToast('success', t(`Imported (${parts.join(' · ')})`, `تم الاستيراد (${parts.join(' · ')})`));
+        if (autoRun && nextConcession.rows.length > 0) {
+          setProgress({
+            percent: 70,
+            message: t('Matching orders...', 'مطابقة الطلبات...'),
+          });
+          const output = await reconWorker.reconcile(
+            {
+              branch: branchState.branch,
+              config: branchState.config,
+              concessions: nextConcession.rows,
+              outbounds: nextOutbound.rows,
+            },
+            (percent, message) => setProgress({ percent, message }),
+          );
+          await saveBranchOutput(branchState.branch, output);
+          setBranchState((prev) => ({
+            ...prev,
+            rawConcession: nextConcession,
+            rawOutbound: nextOutbound,
+            output,
+          }));
+          setMissingOnly(false);
+          const { totalUniqueOrders, matchedOutbound, missingOutbound } = output.summary;
+          showToast(
+            'success',
+            t(
+              `Sample ready: ${totalUniqueOrders} orders · ${matchedOutbound} matched · ${missingOutbound} missing`,
+              `البيانات جاهزة: ${totalUniqueOrders} طلب · ${matchedOutbound} مطابق · ${missingOutbound} مفقود`,
+            ),
+          );
+        } else {
+          setBranchState((prev) => ({
+            ...prev,
+            rawConcession: nextConcession,
+            rawOutbound: nextOutbound,
+          }));
+          const parts: string[] = [];
+          if (res.concessionStats) parts.push(`Concession +${res.concessionStats.kept}`);
+          if (res.outboundStats) parts.push(`Outbound +${res.outboundStats.kept}`);
+          showToast('success', t(`Imported (${parts.join(' · ')})`, `تم الاستيراد (${parts.join(' · ')})`));
+        }
       } catch (err) {
         showToast(
           'error',
@@ -332,6 +367,11 @@ export function App() {
     [branchState, showToast, t],
   );
 
+  const handleLoadSample = useCallback(() => {
+    if (busy) return;
+    void runImportPayloads(createSampleFilePayloads(branchState.branch), [], true);
+  }, [branchState.branch, busy, runImportPayloads]);
+
   const handleImportFiles = useCallback(
     async (fileList: FileList | File[]) => {
       const files = Array.from(fileList);
@@ -344,7 +384,7 @@ export function App() {
       const payloads: FilePayload[] = await Promise.all(
         valid.map(async (f) => ({ name: f.name, buffer: await f.arrayBuffer() })),
       );
-      await runImportPayloads(payloads, rejected);
+      await runImportPayloads(payloads, rejected, false);
     },
     [runImportPayloads],
   );
@@ -398,6 +438,19 @@ export function App() {
       setProgress(null);
     }
   }, [branchState, busy, showToast, t]);
+
+  // Shortcut: Ctrl/Cmd + Enter runs reconciliation when files are loaded
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        if (busy || branchState.rawConcession.rows.length === 0) return;
+        e.preventDefault();
+        void handleRunRecon();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [branchState.rawConcession.rows.length, busy, handleRunRecon]);
 
   const handleConfirmClear = useCallback(async () => {
     if (!pendingClear) return;
@@ -500,7 +553,7 @@ export function App() {
   const hasAnyData = concCount > 0 || outCount > 0 || branchState.output !== null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#EAEDED] text-[#0F1111]">
+    <div className="min-h-screen flex flex-col bg-[#EEF1F3] text-[#0F1111]">
       <Header
         branches={branches}
         activeBranch={branchState.branch}
@@ -509,51 +562,49 @@ export function App() {
         busy={busy}
       />
 
-      {/* Toast */}
+      {/* Floating Notification */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className={`border-b text-xs sm:text-sm ${
+          className={`fixed bottom-5 end-5 z-50 max-w-sm px-4 py-2.5 rounded-lg border shadow-lg text-xs sm:text-[13px] flex items-center gap-2.5 transition-opacity ${
             toast.kind === 'error'
               ? 'bg-[#FFF5F5] border-[#F5C2C7] text-[#B12704]'
-              : 'bg-[#F0FAF7] border-[#B7E1D4] text-[#067D62]'
+              : 'bg-[#131921] border-[#263241] text-white'
           }`}
         >
-          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 font-medium">
-              {toast.kind === 'error' ? (
-                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              )}
-              <span>{toast.text}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              aria-label={t('Dismiss', 'إغلاق')}
-              className="p-0.5 hover:opacity-75"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          {toast.kind === 'error' ? (
+            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-[#FF9900] shrink-0" aria-hidden="true" />
+          )}
+          <span className="font-medium">{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label={t('Dismiss', 'إغلاق')}
+            className="ms-1 p-0.5 opacity-70 hover:opacity-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
       {/* Main Single-Page Workspace */}
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-5 space-y-4">
+      <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-5 space-y-4">
         {hydrating ? (
-          <div className="bg-white border border-[#D5D9D9] rounded-md p-6 space-y-3">
-            <div className="h-12 bg-[#F7F8F8] rounded animate-pulse" />
-            <div className="h-64 bg-[#F7F8F8] rounded animate-pulse" />
+          <div className="card-surface rounded-lg p-6 space-y-3">
+            <div className="h-12 bg-[#F3F5F7] rounded-md animate-pulse" />
+            <div className="h-72 bg-[#F3F5F7] rounded-md animate-pulse" />
           </div>
         ) : (
           <>
             {/* Unified Upload + Days + Run Card */}
             <section
-              className={`bg-white border rounded-md transition-colors ${
-                dragOver ? 'border-[#FF9900] bg-[#FFFDF5]' : 'border-[#D5D9D9]'
+              className={`rounded-lg transition-colors overflow-visible ${
+                dragOver
+                  ? 'bg-[#FFFDF5] border-2 border-dashed border-[#FF9900]'
+                  : 'card-surface'
               }`}
               onDragOver={(e) => {
                 e.preventDefault();
@@ -580,7 +631,7 @@ export function App() {
                     type="button"
                     disabled={busy}
                     onClick={() => fileInputRef.current?.click()}
-                    className="h-9 px-3.5 rounded bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] text-xs sm:text-[13px] font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+                    className="h-9 px-3.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] hover:border-[#B5BEC6] text-[#0F1111] text-xs sm:text-[13px] font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
                   >
                     <Upload className="w-4 h-4 text-[#565959]" aria-hidden="true" />
                     <span>{t('Upload files', 'رفع ملفات')}</span>
@@ -593,10 +644,10 @@ export function App() {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void runImportPayloads(createSampleFilePayloads(branchState.branch))}
+                        onClick={handleLoadSample}
                         className="text-[#007185] hover:text-[#C7511F] hover:underline font-medium"
                       >
-                        {t('Load sample', 'تحميل بيانات تجريبية')}
+                        {t('Load sample', 'تجربة البيانات')}
                       </button>
                     </div>
                   ) : (
@@ -615,11 +666,11 @@ export function App() {
                 </div>
 
                 {/* Right Utility: Settings + Clear */}
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(true)}
-                    className="h-8 px-2.5 rounded hover:bg-[#F0F2F2] text-[#565959] hover:text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    className="h-8 px-2.5 rounded-md hover:bg-[#F3F5F7] text-[#565959] hover:text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                   >
                     <Settings className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{t('Settings', 'الإعدادات')}</span>
@@ -632,21 +683,21 @@ export function App() {
                         disabled={busy}
                         onClick={() => setClearMenuOpen((v) => !v)}
                         aria-expanded={clearMenuOpen}
-                        className="h-8 px-2.5 rounded hover:bg-[#F0F2F2] text-[#565959] hover:text-[#B12704] text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors disabled:opacity-50"
+                        className="h-8 px-2.5 rounded-md hover:bg-[#FFF3F0] text-[#565959] hover:text-[#B12704] text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{t('Clear', 'مسح')}</span>
                         <ChevronDown className="w-3 h-3" aria-hidden="true" />
                       </button>
                       {clearMenuOpen && (
-                        <div className="absolute end-0 mt-1.5 w-44 bg-white border border-[#D5D9D9] rounded-md shadow-lg py-1 z-30 text-xs">
+                        <div className="absolute end-0 mt-1.5 w-44 bg-white border border-[#D7DDE2] rounded-lg shadow-lg py-1 z-30 text-xs">
                           <button
                             type="button"
                             onClick={() => {
                               setClearMenuOpen(false);
                               setPendingClear('output');
                             }}
-                            className="w-full px-3 py-2 text-start hover:bg-[#F7F8F8] text-[#0F1111]"
+                            className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
                           >
                             {t('Clear results', 'مسح النتائج')}
                           </button>
@@ -656,7 +707,7 @@ export function App() {
                               setClearMenuOpen(false);
                               setPendingClear('raw');
                             }}
-                            className="w-full px-3 py-2 text-start hover:bg-[#F7F8F8] text-[#0F1111]"
+                            className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
                           >
                             {t('Clear files', 'مسح الملفات')}
                           </button>
@@ -728,7 +779,7 @@ export function App() {
               )}
 
               {/* Days & Run Row */}
-              <div className="px-4 py-3 bg-[#FAFAFA] border-t border-[#EAEDED] flex flex-wrap items-center justify-between gap-3">
+              <div className="px-4 py-3 bg-[#F9FAFB] border-t border-[#EAEDED] rounded-b-lg flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   <span className="text-xs font-medium text-[#565959] me-1">
                     {t('Days:', 'الأيام:')}
@@ -743,10 +794,10 @@ export function App() {
                         selectedDays: [],
                       })
                     }
-                    className={`h-7 px-2.5 text-xs rounded border transition-colors whitespace-nowrap ${
+                    className={`h-7 px-2.5 text-xs rounded-md border transition-colors whitespace-nowrap ${
                       branchState.config.selectedDaysMode === 'ALL'
                         ? 'bg-[#232F3E] text-white border-[#232F3E] font-medium'
-                        : 'bg-white text-[#0F1111] border-[#D5D9D9] hover:bg-[#F0F2F2]'
+                        : 'bg-white text-[#0F1111] border-[#D7DDE2] hover:bg-[#F3F5F7]'
                     }`}
                   >
                     {t('ALL', 'الكل')}
@@ -762,10 +813,10 @@ export function App() {
                         type="button"
                         onClick={() => toggleDay(day.iso)}
                         title={`${day.display} (${day.count})`}
-                        className={`h-7 px-2.5 text-xs rounded border transition-colors whitespace-nowrap tabular-nums ${
+                        className={`h-7 px-2.5 text-xs rounded-md border transition-colors whitespace-nowrap tabular-nums ${
                           active
-                            ? 'bg-[#FFF7E6] text-[#0F1111] border-[#FF9900] font-semibold'
-                            : 'bg-white text-[#0F1111] border-[#D5D9D9] hover:bg-[#F0F2F2]'
+                            ? 'bg-[#FFF4E0] text-[#0F1111] border-[#FF9900] font-semibold'
+                            : 'bg-white text-[#0F1111] border-[#D7DDE2] hover:bg-[#F3F5F7]'
                         }`}
                         dir="ltr"
                       >
@@ -775,7 +826,7 @@ export function App() {
                   })}
 
                   {availableDays.length === 0 && (
-                    <span className="text-xs text-[#888C8C]">
+                    <span className="text-xs text-[#7B8289]">
                       {t('Upload a Concession file to pick days', 'ارفع ملف Concession لاختيار الأيام')}
                     </span>
                   )}
@@ -784,8 +835,9 @@ export function App() {
                 <button
                   type="button"
                   disabled={busy || concCount === 0}
-                  onClick={handleRunRecon}
-                  className="h-9 px-5 rounded bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+                  onClick={() => void handleRunRecon()}
+                  title={t('Run reconciliation (Ctrl+Enter)', 'تشغيل المطابقة (Ctrl+Enter)')}
+                  className="h-9 px-5 rounded-md bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                   <span>{t('Run', 'تشغيل')}</span>
@@ -799,7 +851,12 @@ export function App() {
               output={branchState.output}
               copyWithHeaders={branchState.config.copyWithHeaders}
               missingOnly={missingOnly}
+              busy={busy}
+              hasRawFiles={concCount > 0}
               onChangeMissingOnly={setMissingOnly}
+              onTriggerUpload={() => fileInputRef.current?.click()}
+              onLoadSample={handleLoadSample}
+              onNotifyCopy={(text) => showToast('success', text)}
             />
           </>
         )}
@@ -822,7 +879,7 @@ export function App() {
         description={pendingClear ? clearModalMeta[pendingClear].desc : ''}
         confirmLabel={pendingClear ? clearModalMeta[pendingClear].label : ''}
         destructive={pendingClear === 'all' || pendingClear === 'raw'}
-        onConfirm={handleConfirmClear}
+        onConfirm={() => void handleConfirmClear()}
         onCancel={() => setPendingClear(null)}
       />
 

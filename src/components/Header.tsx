@@ -1,4 +1,4 @@
-import { Building2, ChevronDown, Globe, Plus } from 'lucide-react';
+import { Building2, Check, ChevronDown, Globe, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { normalizeBranchCode } from '../constants';
 import { useI18n } from '../i18n';
@@ -59,14 +59,20 @@ export function Header({
   }
 
   return (
-    <header className="sticky top-0 z-30 h-14 bg-[#131921] text-white border-b border-[#232F3E]">
-      <div className="max-w-[1280px] h-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 h-14 bg-[#131921] text-white border-b border-[#263241]">
+      <div className="max-w-[1360px] h-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
         {/* Brand */}
         <div className="flex items-center gap-2.5 min-w-0">
-          <span
-            className="w-2.5 h-2.5 rounded-xs bg-[#FF9900] shrink-0"
+          <div
+            className="w-7 h-7 rounded-md bg-[#232F3E] border border-[#364659] flex items-center justify-center shrink-0"
             aria-hidden="true"
-          />
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <rect x="2" y="3" width="8.5" height="2" rx="1" fill="#FFFFFF" />
+              <rect x="2" y="7" width="12" height="2" rx="1" fill="#FF9900" />
+              <rect x="5.5" y="11" width="8.5" height="2" rx="1" fill="#CBD5E1" />
+            </svg>
+          </div>
           <h1 className="text-[15px] font-semibold tracking-tight text-white truncate whitespace-nowrap">
             {t('Concession Recon Engine', 'محرك مطابقة الامتيازات')}
           </h1>
@@ -82,18 +88,26 @@ export function Header({
               onClick={() => setBranchMenuOpen((v) => !v)}
               aria-expanded={branchMenuOpen}
               aria-haspopup="listbox"
-              className="h-8 px-3 rounded bg-[#232F3E] hover:bg-[#2F3E50] border border-[#3B495A] text-white text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+              className="h-8 px-3 rounded-md bg-[#232F3E] hover:bg-[#2E3D4F] border border-[#3A4A5C] text-white text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
             >
               <Building2 className="w-3.5 h-3.5 text-[#FF9900] shrink-0" aria-hidden="true" />
-              <span className="font-mono font-semibold" dir="ltr">
+              <span className="font-mono font-semibold tracking-wide" dir="ltr">
                 {activeBranch}
               </span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#C6CBD0] shrink-0" aria-hidden="true" />
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#CBD5E1] shrink-0 transition-transform duration-150 ${
+                  branchMenuOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
             </button>
 
             {branchMenuOpen && (
-              <div className="absolute end-0 mt-1.5 w-60 bg-white text-[#0F1111] border border-[#D5D9D9] rounded-md shadow-lg overflow-hidden z-40">
-                <div className="max-h-64 overflow-y-auto py-1" role="listbox">
+              <div className="absolute end-0 mt-1.5 w-60 bg-white text-[#0F1111] border border-[#D7DDE2] rounded-lg shadow-xl overflow-hidden z-40">
+                <div className="px-3 py-2 bg-[#F7F8FA] border-b border-[#EAEDED] text-[11px] font-medium text-[#565959]">
+                  {t('Select branch', 'اختر الفرع')}
+                </div>
+                <div className="max-h-60 overflow-y-auto py-1 grid grid-cols-2 gap-0.5 px-1.5" role="listbox">
                   {branches.map((code) => {
                     const active = code === activeBranch;
                     return (
@@ -106,24 +120,22 @@ export function Header({
                           onSelectBranch(code);
                           setBranchMenuOpen(false);
                         }}
-                        className={`w-full px-3 py-1.5 text-sm font-mono flex items-center justify-between transition-colors ${
+                        className={`px-2.5 py-1.5 text-xs font-mono rounded-md flex items-center justify-between transition-colors ${
                           active
-                            ? 'bg-[#FFF7E6] text-[#0F1111] font-semibold'
-                            : 'hover:bg-[#F7F8F8] text-[#0F1111]'
+                            ? 'bg-[#FFF4E0] text-[#0F1111] font-semibold'
+                            : 'hover:bg-[#F3F5F7] text-[#0F1111]'
                         }`}
                         dir="ltr"
                       >
                         <span>{code}</span>
-                        {active && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#FF9900]" aria-hidden="true" />
-                        )}
+                        {active && <Check className="w-3.5 h-3.5 text-[#E47911]" aria-hidden="true" />}
                       </button>
                     );
                   })}
                 </div>
                 <form
                   onSubmit={submitNewBranch}
-                  className="p-2 bg-[#F7F8F8] border-t border-[#EAEDED] space-y-1.5"
+                  className="p-2 bg-[#F7F8FA] border-t border-[#EAEDED] space-y-1.5"
                 >
                   <div className="flex items-center gap-1.5">
                     <input
@@ -134,13 +146,13 @@ export function Header({
                         if (branchError) setBranchError(null);
                       }}
                       placeholder={t('Add branch (e.g. QCA5)', 'فرع جديد (مثل QCA5)')}
-                      className="flex-1 min-w-0 h-8 px-2 text-xs bg-white border border-[#D5D9D9] rounded font-mono uppercase focus:outline-none focus:border-[#E47911]"
+                      className="flex-1 min-w-0 h-8 px-2.5 text-xs bg-white border border-[#D7DDE2] rounded-md font-mono uppercase focus:outline-none focus:border-[#E47911]"
                       dir="ltr"
                     />
                     <button
                       type="submit"
                       aria-label={t('Add branch', 'إضافة فرع')}
-                      className="h-8 w-8 shrink-0 rounded bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] inline-flex items-center justify-center transition-colors"
+                      className="h-8 w-8 shrink-0 rounded-md bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] inline-flex items-center justify-center transition-colors"
                     >
                       <Plus className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -155,7 +167,7 @@ export function Header({
           <button
             type="button"
             onClick={toggleLang}
-            className="h-8 px-2.5 rounded hover:bg-[#232F3E] text-[#E6E9EC] hover:text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            className="h-8 px-2.5 rounded-md hover:bg-[#232F3E] text-[#E6E9EC] hover:text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             title={lang === 'en' ? 'Switch to Arabic' : 'التبديل إلى الإنجليزية'}
           >
             <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

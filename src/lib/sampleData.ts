@@ -2,6 +2,80 @@ import * as XLSX from 'xlsx';
 import type { FilePayload } from '../types';
 import { getTodayCairoIso } from './dateUtils';
 
+/** Real branch picker roster used randomly when generating sample files. */
+export const SAMPLE_PICKERS: readonly string[] = [
+  'lkhahish',
+  'meenaels',
+  'elsabibp',
+  'ieiayma',
+  'mlabdalg',
+  'abdbelau',
+  'aminmos',
+  'moharzya',
+  'humohas',
+  'bshahine',
+  'husmosty',
+  'csaaedom',
+  'hoszarzk',
+  'bbadrshe',
+  'mustsyou',
+  'gsayeali',
+  'mmusobhi',
+  'ahmkhams',
+  'mostaamo',
+  'abanoubj',
+  'sherisaq',
+  'yamostae',
+  'kassayed',
+  'fahmemoa',
+  'aahmeyah',
+  'pabdeal',
+  'ahmexkar',
+  'bmohnabe',
+  'tavabdel',
+  'abdasais',
+  'mohossaq',
+  'tsaleahm',
+  'mahismal',
+  'mauibrah',
+  'vfaraahm',
+  'emomahm',
+  'gaxabdal',
+  'gsheisla',
+  'mahmmab',
+  'iwrvq',
+  'lhamadah',
+  'khosamai',
+  'omasayes',
+  'omaqahme',
+  'ahmziadh',
+  'ziadwalj',
+  'gamalahi',
+  'masalahe',
+  'qabdelyo',
+  'shaabath',
+  'kwabduln',
+  'omaruaym',
+  'mohaasoh',
+  'osamamoq',
+  'fahqahme',
+  'mohssamy',
+  'ahmednet',
+] as const;
+
+function pickRandomUsers(count: number): string[] {
+  const pool = [...SAMPLE_PICKERS];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push(pool[i % pool.length]);
+  }
+  return out;
+}
+
 function shiftIsoDate(iso: string, deltaDays: number): string {
   const [y, m, d] = iso.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
@@ -39,8 +113,25 @@ function buildSampleWorkbooks(branch: string): {
   const d9 = shiftIsoDate(today, -9); // older than 7 distinct dates -> skippedOld
 
   const otherWh = branch === 'QCA3' ? 'QCA4' : 'QCA3';
+  const users = pickRandomUsers(14);
+  let u = 0;
+  const nextUser = () => users[u++ % users.length];
 
-  // Concession matching Concessions_Raw_Data_*.xlsx headers with 2 preamble rows
+  const p0 = nextUser();
+  const p1 = nextUser();
+  const p2 = nextUser();
+  const p3 = nextUser();
+  const p4 = nextUser();
+  const p5 = nextUser();
+  const p6 = nextUser();
+  const p7 = nextUser();
+  const p8 = nextUser();
+  const p9 = nextUser();
+  const p10 = nextUser();
+  const pOld = nextUser();
+  const pOther = nextUser();
+
+  // Realistic Concession sample matching real Concessions_Raw_Data_*.xlsx headers (2 preamble rows)
   const concessionAoa: unknown[][] = [
     ['Daily Concession Export', `Generated: ${today}`],
     [''],
@@ -54,41 +145,41 @@ function buildSampleWorkbooks(branch: string): {
       'picker_id',
     ],
     // Day 0 (YYYY-MM-DD) — normal match
-    [branch, d0, '402-8812041-1102391', 'B09K7M2P1Q', 'Juhayna Full Cream Milk 1L', 'item_missing', 'ahmefar'],
+    [branch, d0, '405-3554910-9958720', 'B00WUD1EW8', 'Twist off Coca Cola 330 ML', 'item_missing', p0],
     // Day 0 — duplicate identical row -> skippedDup
-    [branch, d0, '402-8812041-1102391', 'B09K7M2P1Q', 'Juhayna Full Cream Milk 1L', 'item_missing', 'ahmefar'],
+    [branch, d0, '405-3554910-9958720', 'B00WUD1EW8', 'Twist off Coca Cola 330 ML', 'item_missing', p0],
     // Day 0 — midnight wrap pick timestamp test (12:00:04 AM -> 23:59:54)
-    [branch, d0, '402-8812099-4412008', 'B08X3N9T4R', 'Almarai Plain Yogurt 6-Pack', 'wrong_item_switcheroo', 'moustaf'],
+    [branch, d0, '403-8237044-7876312', 'B0HMNWRYLR', 'Coca Cola ZZZ Can 240ML', 'wrong_item_switcheroo', p1],
     // Day 0 (MM/DD/YYYY) — multi-candidate scoring (+2 ASIN, +1 same date)
-    [branch, isoToUsDate(d0), '402-8812155-7721904', 'B07Q5V8W2K', 'Nescafe Gold Instant Coffee 200g', 'damaged_item_by_shipper', 'youssefm'],
+    [branch, isoToUsDate(d0), '406-0845509-3016309', 'B0H7CKC3T1', 'Pepsi Cola Soft Drink; 1 L Bottle', 'defective_item_in_shipment', p2],
     // Day 0 — missing outbound match (only removal_order exists)
-    [branch, d0, '402-8812290-9910442', 'B0BN4L1C8Z', 'Ariel Automatic Liquid Gel 2.5L', 'Damaged during shipping', 'karimh'],
+    [branch, d0, '407-7696353-1213963', 'B09YRX2WFN', 'Stainless Steel Thermal Mug - Black', 'wrong_item', p3],
     // Day 1 (Excel serial) — normal match
-    [branch, isoToExcelSerial(d1), '402-7745120-3301876', 'B0C2J6R5M9', 'Al Watania Fresh Chicken Breast 900g', 'defective_item_in_shipment', 'nadakh'],
+    [branch, isoToExcelSerial(d1), '406-9310560-4145158', 'B0FX99HBCN', 'Farm Frites Seasoned Potato Wedges 500 g', 'damaged_item_by_shipper', p4],
     // Day 1 — second row for same Order ID (deduped in processDailyData)
-    [branch, d1, '402-7745120-3301876', 'B0C2J6R5M9', 'Al Watania Fresh Chicken Breast 900g', 'defective_item_in_shipment', 'nadakh'],
+    [branch, d1, '406-9310560-4145158', 'B0FX99HBCN', 'Farm Frites Seasoned Potato Wedges 500 g', 'damaged_item_by_shipper', p4],
     // Day 1 — non-core reason (disabled by default)
-    [branch, d1, '402-7745188-6612091', 'B09T8P4H3L', 'Pampers Baby Diapers Size 4', 'missed_edd', 'salmanr'],
+    [branch, d1, '404-5849339-0250749', 'B0FWKNY96L', 'Yopolis Natural 2% Fat Greek Yogurt 150 g', 'missed_edd', p5],
     // Day 2 — core reason
-    [branch, d2, '402-6620341-5520183', 'B07M9D2F6S', 'Obour Land Feta Cheese 500g', 'wrong_item', 'tareks'],
+    [branch, d2, '402-7813334-8845107', 'B0DX2FMNMT', 'Chipsy Charcoal Kebab Chips 45-56 g', 'item_missing', p6],
     // Day 3 — core reason
-    [branch, d3, '402-5519082-2284710', 'B08F4K1N7V', 'Movenpick Vanilla Ice Cream 500ml', 'Different from what was ordered', 'salmanr'],
+    [branch, d3, '405-5877598-4359511', 'B0HL8SSFNR', 'Wingo White Eggs 30-Piece', 'item_not_compatible', p7],
     // Day 4 — core reason
-    [branch, d4, '402-4490211-8839201', 'B09R3L8C2X', 'Rich Bake White Toast Bread', 'Different from website description', 'hazema'],
+    [branch, d4, '402-6429669-3319563', 'B0B6T37DQ4', 'PUVANA Water PET 1500 ml', 'Different from website description', p8],
     // Day 5 — core reason
-    [branch, d5, '402-3381904-1192837', 'B08K5P7G1W', 'Farm Fresh Red Eggs 30-Count', 'Defective/Does not work properly', 'ramym'],
+    [branch, d5, '408-8431763-1927504', 'B01N36Q0D0', 'Dina Farms Fresh Milk with Chocolate 850 ml', 'Defective/Does not work properly', p9],
     // Day 6 — core reason
-    [branch, d6, '402-2270815-4451092', 'B0B1N6T4Q8', 'Nestle Mineral Water 1.5L x 6', 'switcheroo', 'ahmefar'],
+    [branch, d6, '171-7783785-3063509', 'B01MEG43LB', 'SNICKERS Chocolate Bar 40 g', 'switcheroo', p10],
     // Day 9 — older than 7 distinct dates -> skippedOld
-    [branch, d9, '402-1100422-7762901', 'B07W2H9B5Y', 'Afia Sunflower Oil 1.6L', 'damaged_item_by_shipper', 'hazema'],
+    [branch, d9, '404-2148228-2581160', 'B00VHUBERU', 'Al Doha Egyptian Brown Lentils - 500 g', 'damaged_item_by_shipper', pOld],
     // Different branch -> skippedWh
-    [otherWh, d0, '402-9900112-3345120', 'B09K7M2P1Q', 'Juhayna Full Cream Milk 1L', 'item_missing', 'salmaa'],
+    [otherWh, d0, '402-0409529-9661131', 'B0FWKQF1XH', 'Kiri Creamy Spread Cheese 350 g', 'item_missing', pOther],
   ];
 
   const wbConc = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wbConc, XLSX.utils.aoa_to_sheet(concessionAoa), 'Raw_Concession');
 
-  // Outbound File A matching inventory-audit-<BRANCH>-*.csv canonical headers
+  // Outbound File A matching real inventory-audit-<BRANCH>-*.csv headers
   const outboundAAoa: unknown[][] = [
     [
       'warehouseId',
@@ -100,10 +191,10 @@ function buildSampleWorkbooks(branch: string): {
       'referenceIdValue',
       'quantity',
     ],
-    // Match 402-8812041-1102391
-    [branch, 'Outbound_Pick', `${d0} 14:22:35`, 'P-1-C138B112', 'B09K7M2P1Q', 'customer_order', '402-8812041-1102391', -2],
+    // Match 405-3554910-9958720
+    [branch, 'Outbound_Pick', `${d0} 14:22:35`, 'P-1-C138B112', 'B00WUD1EW8', 'customer_order', '405-3554910-9958720', -1],
     // Exact duplicate -> skippedDup
-    [branch, 'Outbound_Pick', `${d0} 14:22:35`, 'p-1-c138b112', 'B09K7M2P1Q', 'customer_order', '402-8812041-1102391', -2],
+    [branch, 'Outbound_Pick', `${d0} 14:22:35`, 'p-1-c138b112', 'B00WUD1EW8', 'customer_order', '405-3554910-9958720', -1],
     // Repeated header row mid-file -> skipped silently
     [
       'warehouseId',
@@ -116,14 +207,14 @@ function buildSampleWorkbooks(branch: string): {
       'quantity',
     ],
     // Midnight wrap test with comma AM/PM ("MM/DD/YYYY, 12:00:04 AM" -> 00:00:04 -> Pick Timestamp 23:59:54)
-    [branch, 'outbound', `${isoToUsDate(d0)}, 12:00:04 AM`, 'P-1-C139D111', 'B08X3N9T4R', 'customer_order', '402-8812099-4412008', -1],
-    // Multi-candidate for 402-8812155-7721904: wrong ASIN on same date (+1) vs exact ASIN on same date (+3)
-    [branch, 'Outbound_Pick', `${d0} 11:05:10`, 'P-1-A108C120', 'B00OTHER99', 'customer_order', '402-8812155-7721904', -1],
-    [branch, 'Outbound_Pick', `${isoToUsDate(d0)}, 3:40:18 PM`, 'HAZ-A101D172', 'B07Q5V8W2K', 'customer_order', '402-8812155-7721904', -1],
+    [branch, 'outbound', `${isoToUsDate(d0)}, 12:00:04 AM`, 'P-1-A108C120', 'B0HMNWRYLR', 'customer_order', '403-8237044-7876312', -1],
+    // Multi-candidate for 406-0845509-3016309: wrong ASIN (+1) vs exact ASIN (+3)
+    [branch, 'Outbound_Pick', `${d0} 11:05:10`, 'P-1-A104D112', 'B00OTHER99', 'customer_order', '406-0845509-3016309', -1],
+    [branch, 'Outbound_Pick', `${isoToUsDate(d0)}, 5:50:09 PM`, 'P-1-A108I110', 'B0H7CKC3T1', 'customer_order', '406-0845509-3016309', -2],
     // Non-outbound process -> skippedProc
-    [branch, 'Inbound_Receive', `${d0} 08:15:00`, 'RCV-01', 'B09K7M2P1Q', 'purchase_order', 'PO-99102', 24],
+    [branch, 'Inbound_Receive', `${d0} 08:15:00`, 'RCV-01', 'B00WUD1EW8', 'purchase_order', 'PO-99102', 24],
     // Other branch -> skippedWh
-    [otherWh, 'Outbound_Pick', `${d0} 14:22:35`, 'P-1-C138B112', 'B09K7M2P1Q', 'customer_order', '402-9900112-3345120', -1],
+    [otherWh, 'Outbound_Pick', `${d0} 14:22:35`, 'P-1-C139E122', 'B0FWKQF1XH', 'customer_order', '402-0409529-9661131', -1],
   ];
 
   // Outbound File B (shuffled column order to verify canonical alignment)
@@ -138,14 +229,14 @@ function buildSampleWorkbooks(branch: string): {
       'referenceIdType',
       'quantity',
     ],
-    ['402-7745120-3301876', 'B0C2J6R5M9', `${d1}T09:12:45`, branch, 'P-1-F136A122', 'Outbound_Pick', 'customer_order', -1],
-    ['402-6620341-5520183', 'B07M9D2F6S', `${d2} 16:45:00`, branch, 'P-1-C139E122', 'outbound', 'customer_order', -3],
-    ['402-5519082-2284710', 'B08F4K1N7V', `${isoToUsDate(d3)}, 7:30:12 PM`, branch, 'P-1-F137C153', 'Outbound_Pick', 'customer_order', -1],
-    ['402-4490211-8839201', 'B09R3L8C2X', `${d4} 10:05:22`, branch, 'P-1-A145F120', 'Outbound_Pick', 'customer_order', -2],
-    ['402-3381904-1192837', 'B08K5P7G1W', `${d5} 18:19:50`, branch, 'EGG-BIN', 'Outbound_Pick', 'customer_order', -1],
-    ['402-2270815-4451092', 'B0B1N6T4Q8', `${d6} 12:33:09`, branch, 'WATER_BIN', 'Outbound_Pick', 'customer_order', -1],
+    ['406-9310560-4145158', 'B0FX99HBCN', `${d1}T09:12:45`, branch, 'P-1-F136D153', 'Outbound_Pick', 'customer_order', -1],
+    ['402-7813334-8845107', 'B0DX2FMNMT', `${d2} 16:45:00`, branch, 'P-1-A126A141', 'outbound', 'customer_order', -10],
+    ['405-5877598-4359511', 'B0HL8SSFNR', `${isoToUsDate(d3)}, 5:09:40 PM`, branch, 'EGG-BIN', 'Outbound_Pick', 'customer_order', -1],
+    ['402-6429669-3319563', 'B0B6T37DQ4', `${d4} 14:26:10`, branch, 'WATER_BIN', 'Outbound_Pick', 'customer_order', -2],
+    ['408-8431763-1927504', 'B01N36Q0D0', `${d5} 01:29:50`, branch, 'P-1-C138G130', 'Outbound_Pick', 'customer_order', -1],
+    ['171-7783785-3063509', 'B01MEG43LB', `${d6} 18:39:32`, branch, 'P-1-C138D172', 'Outbound_Pick', 'customer_order', -4],
     // Non customer_order referenceIdType -> kept in raw but ignored during matching
-    ['402-8812290-9910442', 'B0BN4L1C8Z', `${d0} 15:00:00`, branch, 'P-1-A101C120', 'Outbound_Pick', 'removal_order', -1],
+    ['407-7696353-1213963', 'B09YRX2WFN', `${d0} 15:00:00`, branch, 'P-1-A144F161', 'Outbound_Pick', 'removal_order', -1],
   ];
 
   const wbOutA = XLSX.utils.book_new();

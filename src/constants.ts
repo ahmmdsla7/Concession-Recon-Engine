@@ -3,6 +3,7 @@ import type { BranchConfig, RawConcessionStore, RawOutboundStore } from './types
 export const APP_TIMEZONE = 'Africa/Cairo';
 
 export const REASONS_SCHEMA_VERSION = 2;
+export const COPY_HEADERS_DEFAULT_VERSION = 1;
 
 export const CONFIG_DEFAULTS = {
   SORT_DESCENDING: false,
@@ -152,6 +153,7 @@ export function createDefaultConfig(): BranchConfig {
     selectedDays: [],
     copyWithHeaders: false,
     reasonsSchemaVersion: REASONS_SCHEMA_VERSION,
+    copyHeadersDefaultVersion: COPY_HEADERS_DEFAULT_VERSION,
   };
 }
 

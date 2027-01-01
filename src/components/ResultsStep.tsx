@@ -1,13 +1,19 @@
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
+  FileSpreadsheet,
   Search,
+  Upload,
+  X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { READY_BUILDER_HEADERS, READY_VALIDATION_HEADERS } from '../constants';
 import { useI18n } from '../i18n';
 import { extractOutboundDateOnly, formatDisplayDate } from '../lib/dateUtils';
@@ -20,36 +26,133 @@ import {
   matrixToTsv,
   validationToMatrix,
 } from '../lib/exporter';
-import type { OutputTab, ReconOutput } from '../types';
+import type { OutputTab, ReadyBuilderRow, ReadyValidationRow, ReconOutput } from '../types';
 
 interface ResultsStepProps {
   branch: string;
   output: ReconOutput | null;
   copyWithHeaders: boolean;
   missingOnly: boolean;
+  busy: boolean;
+  hasRawFiles: boolean;
   onChangeMissingOnly: (val: boolean) => void;
+  onTriggerUpload: () => void;
+  onLoadSample: () => void;
+  onNotifyCopy: (text: string) => void;
 }
 
+type SortKey =
+  | 'date'
+  | 'orderId'
+  | 'asin'
+  | 'product'
+  | 'picker'
+  | 'outbound'
+  | 'pickTimestamp'
+  | 'pickLocation'
+  | 'quantity'
+  | 'concessionReason';
+
+type SortState = { key: SortKey; dir: 'asc' | 'desc' } | null;
+
 const PAGE_SIZE = 100;
+
+const HEADER_TO_SORT_KEY: Record<string, SortKey> = {
+  Date: 'date',
+  'Order ID': 'orderId',
+  ASIN: 'asin',
+  Product: 'product',
+  Picker: 'picker',
+  Outbound: 'outbound',
+  'Pick Timestamp': 'pickTimestamp',
+  'Pick Location': 'pickLocation',
+  Quantity: 'quantity',
+  'Concession Reason': 'concessionReason',
+};
+
+function compareValues(a: string | number, b: string | number): number {
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function getBuilderSortVal(r: ReadyBuilderRow, key: SortKey): string | number {
+  switch (key) {
+    case 'date':
+      return r.daySortTs * 100000 + r.pickSec;
+    case 'outbound':
+      return r.matched ? r.outbound : '';
+    case 'pickTimestamp':
+      return r.pickTimestamp || '';
+    case 'pickLocation':
+      return r.pickLocation || '';
+    case 'quantity':
+      return r.quantity === '' ? Number.POSITIVE_INFINITY : Number(r.quantity) || 0;
+    case 'orderId':
+      return r.orderId;
+    case 'asin':
+      return r.asin;
+    case 'product':
+      return r.product;
+    case 'picker':
+      return r.picker;
+    default:
+      return '';
+  }
+}
+
+function getValidationSortVal(r: ReadyValidationRow, key: SortKey): string | number {
+  switch (key) {
+    case 'date':
+      return r.daySortTs * 100000 + r.pickSec;
+    case 'orderId':
+      return r.orderId;
+    case 'asin':
+      return r.asin;
+    case 'product':
+      return r.product;
+    case 'picker':
+      return r.picker;
+    case 'concessionReason':
+      return r.concessionReason;
+    default:
+      return '';
+  }
+}
 
 export function ResultsStep({
   branch,
   output,
   copyWithHeaders,
   missingOnly,
+  busy,
+  hasRawFiles,
   onChangeMissingOnly,
+  onTriggerUpload,
+  onLoadSample,
+  onNotifyCopy,
 }: ResultsStepProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<OutputTab>('builder');
   const [query, setQuery] = useState('');
+  const [pickerFilter, setPickerFilter] = useState('ALL');
+  const [sort, setSort] = useState<SortState>(null);
   const [page, setPage] = useState(1);
-  const [copied, setCopied] = useState(false);
+  const [copiedCount, setCopiedCount] = useState<number | null>(null);
+  const [copiedCellKey, setCopiedCellKey] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setPage(1);
-  }, [activeTab, query, missingOnly, output]);
+  }, [activeTab, query, pickerFilter, missingOnly, output, sort]);
+
+  useEffect(() => {
+    setSort(null);
+  }, [activeTab]);
+
+  useEffect(() => {
+    setPickerFilter('ALL');
+  }, [output]);
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
@@ -68,11 +171,22 @@ export function ResultsStep({
     };
   }, []);
 
+  const uniquePickers = useMemo(() => {
+    if (!output) return [];
+    const set = new Set<string>();
+    for (const r of output.builder) {
+      const p = r.picker.trim();
+      if (p) set.add(p);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [output]);
+
   const filteredValidation = useMemo(() => {
     if (!output) return [];
     const q = query.trim().toLowerCase();
-    return output.validation.filter((row) => {
+    const list = output.validation.filter((row) => {
       if (missingOnly && row.matched) return false;
+      if (pickerFilter !== 'ALL' && row.picker.trim() !== pickerFilter) return false;
       if (!q) return true;
       return (
         row.orderId.toLowerCase().includes(q) ||
@@ -82,13 +196,19 @@ export function ResultsStep({
         row.concessionReason.toLowerCase().includes(q)
       );
     });
-  }, [output, query, missingOnly]);
+    if (!sort) return list;
+    const mul = sort.dir === 'asc' ? 1 : -1;
+    return [...list].sort(
+      (a, b) => compareValues(getValidationSortVal(a, sort.key), getValidationSortVal(b, sort.key)) * mul,
+    );
+  }, [output, query, pickerFilter, missingOnly, sort]);
 
   const filteredBuilder = useMemo(() => {
     if (!output) return [];
     const q = query.trim().toLowerCase();
-    return output.builder.filter((row) => {
+    const list = output.builder.filter((row) => {
       if (missingOnly && row.matched) return false;
+      if (pickerFilter !== 'ALL' && row.picker.trim() !== pickerFilter) return false;
       if (!q) return true;
       return (
         row.orderId.toLowerCase().includes(q) ||
@@ -98,7 +218,12 @@ export function ResultsStep({
         row.pickLocation.toLowerCase().includes(q)
       );
     });
-  }, [output, query, missingOnly]);
+    if (!sort) return list;
+    const mul = sort.dir === 'asc' ? 1 : -1;
+    return [...list].sort(
+      (a, b) => compareValues(getBuilderSortVal(a, sort.key), getBuilderSortVal(b, sort.key)) * mul,
+    );
+  }, [output, query, pickerFilter, missingOnly, sort]);
 
   const activeCount =
     activeTab === 'validation' ? filteredValidation.length : filteredBuilder.length;
@@ -109,42 +234,157 @@ export function ResultsStep({
   const pageValidation = filteredValidation.slice(startIdx, startIdx + PAGE_SIZE);
   const pageBuilder = filteredBuilder.slice(startIdx, startIdx + PAGE_SIZE);
 
-  async function handleCopyTsv() {
-    if (!output) return;
+  const handleCopy = useCallback(async () => {
+    if (!output || activeCount === 0) return;
     const matrix =
       activeTab === 'validation'
         ? validationToMatrix(filteredValidation, copyWithHeaders)
         : builderToMatrix(filteredBuilder, copyWithHeaders);
     const ok = await copyTextToClipboard(matrixToTsv(matrix));
     if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setCopiedCount(activeCount);
+      setTimeout(() => setCopiedCount(null), 1800);
+      onNotifyCopy(
+        copyWithHeaders
+          ? t(`Copied ${activeCount} rows with headers.`, `تم نسخ ${activeCount} صف مع العناوين.`)
+          : t(`Copied ${activeCount} rows.`, `تم نسخ ${activeCount} صف.`),
+      );
     }
+  }, [
+    output,
+    activeCount,
+    activeTab,
+    filteredValidation,
+    filteredBuilder,
+    copyWithHeaders,
+    onNotifyCopy,
+    t,
+  ]);
+
+  // Shortcut: Ctrl/Cmd + Shift + C copies active table when results exist
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
+        if (!output || activeCount === 0) return;
+        e.preventDefault();
+        void handleCopy();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleCopy, output, activeCount]);
+
+  function toggleSort(key: SortKey) {
+    setSort((prev) => {
+      if (!prev || prev.key !== key) return { key, dir: 'asc' };
+      if (prev.dir === 'asc') return { key, dir: 'desc' };
+      return null;
+    });
+  }
+
+  async function handleCopySingleCell(cellKey: string, value: string) {
+    if (!value) return;
+    const ok = await copyTextToClipboard(value);
+    if (ok) {
+      setCopiedCellKey(cellKey);
+      setTimeout(() => setCopiedCellKey((cur) => (cur === cellKey ? null : cur)), 1100);
+    }
+  }
+
+  function renderSortHeader(header: string) {
+    const key = HEADER_TO_SORT_KEY[header];
+    const isActive = sort?.key === key;
+    const alignEnd = header === 'Quantity';
+    return (
+      <th
+        key={header}
+        className={`px-3 py-2.5 whitespace-nowrap sticky top-0 z-10 bg-[#F7F8FA] border-b border-[#D7DDE2] ${
+          alignEnd ? 'text-end' : 'text-start'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => toggleSort(key)}
+          className={`group inline-flex items-center gap-1 text-[11px] font-semibold tracking-wide transition-colors ${
+            isActive ? 'text-[#0F1111]' : 'text-[#565959] hover:text-[#0F1111]'
+          } ${alignEnd ? 'flex-row-reverse' : ''}`}
+        >
+          <span>{header}</span>
+          {isActive ? (
+            sort.dir === 'asc' ? (
+              <ArrowUp className="w-3 h-3 text-[#E47911] shrink-0" aria-hidden="true" />
+            ) : (
+              <ArrowDown className="w-3 h-3 text-[#E47911] shrink-0" aria-hidden="true" />
+            )
+          ) : (
+            <ArrowUpDown
+              className="w-3 h-3 opacity-0 group-hover:opacity-60 shrink-0 transition-opacity"
+              aria-hidden="true"
+            />
+          )}
+        </button>
+      </th>
+    );
   }
 
   if (!output) {
     return (
-      <section className="bg-white border border-[#D5D9D9] rounded-md px-6 py-14 text-center">
-        <p className="text-sm text-[#565959]">
-          {t(
-            'Upload Concession and Outbound files above, then click Run to generate Ready_Builder and Ready_Validation.',
-            'ارفع ملفات Concession و Outbound بالأعلى ثم اضغط تشغيل لإخراج جدولي Ready_Builder و Ready_Validation.',
-          )}
+      <section className="card-surface rounded-lg px-6 py-16 text-center">
+        <div className="mx-auto w-11 h-11 rounded-lg bg-[#F4F6F8] border border-[#E2E6EA] flex items-center justify-center mb-3.5">
+          <FileSpreadsheet className="w-5 h-5 text-[#565959]" aria-hidden="true" />
+        </div>
+        <h2 className="text-[15px] font-semibold text-[#0F1111] mb-1">
+          {hasRawFiles
+            ? t('Files ready to reconcile', 'الملفات جاهزة للمطابقة')
+            : t('No results yet', 'لا توجد نتائج بعد')}
+        </h2>
+        <p className="text-xs sm:text-[13px] text-[#565959] max-w-md mx-auto mb-5">
+          {hasRawFiles
+            ? t(
+                'Pick the days you need above and press Run (or Ctrl+Enter) to generate Ready_Builder and Ready_Validation.',
+                'اختر الأيام المطلوبة بالأعلى ثم اضغط تشغيل (أو Ctrl+Enter) لاستخراج جدولي Ready_Builder و Ready_Validation.',
+              )
+            : t(
+                'Drop your Concession and Outbound spreadsheets above, or try a realistic sample using your branch roster.',
+                'اسحب ملفات Concession و Outbound بالأعلى، أو جرّب بيانات واقعية بأسماء فريق الفرع.',
+              )}
         </p>
+        {!hasRawFiles && (
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onTriggerUpload}
+              className="h-9 px-4 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs sm:text-[13px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+            >
+              <Upload className="w-4 h-4 text-[#565959]" aria-hidden="true" />
+              <span>{t('Upload files', 'رفع ملفات')}</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onLoadSample}
+              className="h-9 px-4 rounded-md bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] text-xs sm:text-[13px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+            >
+              <span>{t('Load sample', 'تجربة البيانات')}</span>
+            </button>
+          </div>
+        )}
       </section>
     );
   }
 
   const { summary } = output;
+  const hasActiveFilters = query.trim() !== '' || pickerFilter !== 'ALL' || missingOnly;
 
   return (
-    <section className="bg-white border border-[#D5D9D9] rounded-md overflow-hidden">
+    <section className="card-surface rounded-lg overflow-hidden">
       {/* Compact Toolbar */}
-      <div className="px-4 py-3 border-b border-[#EAEDED] flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 py-3 border-b border-[#EAEDED] flex flex-wrap items-center justify-between gap-3 bg-white">
         {/* Left: Output Switch + Inline Stats */}
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <div
-            className="inline-flex rounded border border-[#D5D9D9] bg-[#F7F8F8] p-0.5 shrink-0"
+            className="inline-flex rounded-md border border-[#D7DDE2] bg-[#F3F5F7] p-0.5 shrink-0"
             role="tablist"
             aria-label={t('Output table', 'الجدول الناتج')}
           >
@@ -153,9 +393,9 @@ export function ResultsStep({
               role="tab"
               aria-selected={activeTab === 'builder'}
               onClick={() => setActiveTab('builder')}
-              className={`h-7 px-3 text-xs font-mono rounded-xs transition-colors whitespace-nowrap ${
+              className={`h-7 px-3 text-xs font-mono rounded-sm transition-colors whitespace-nowrap ${
                 activeTab === 'builder'
-                  ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D5D9D9]'
+                  ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D7DDE2]'
                   : 'text-[#565959] hover:text-[#0F1111] border border-transparent'
               }`}
             >
@@ -166,9 +406,9 @@ export function ResultsStep({
               role="tab"
               aria-selected={activeTab === 'validation'}
               onClick={() => setActiveTab('validation')}
-              className={`h-7 px-3 text-xs font-mono rounded-xs transition-colors whitespace-nowrap ${
+              className={`h-7 px-3 text-xs font-mono rounded-sm transition-colors whitespace-nowrap ${
                 activeTab === 'validation'
-                  ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D5D9D9]'
+                  ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D7DDE2]'
                   : 'text-[#565959] hover:text-[#0F1111] border border-transparent'
               }`}
             >
@@ -194,8 +434,8 @@ export function ResultsStep({
                   onClick={() => onChangeMissingOnly(!missingOnly)}
                   className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
                     missingOnly
-                      ? 'bg-[#FFF5F5] text-[#B12704] font-semibold ring-1 ring-[#F5C2C7]'
-                      : 'text-[#B12704] hover:bg-[#FFF5F5]'
+                      ? 'bg-[#FFF3F0] text-[#B12704] font-semibold ring-1 ring-[#F5C2C7]'
+                      : 'text-[#B12704] hover:bg-[#FFF3F0]'
                   }`}
                 >
                   <strong className="tabular-nums">{summary.missingOutbound}</strong>
@@ -206,8 +446,25 @@ export function ResultsStep({
           </div>
         </div>
 
-        {/* Right: Search + Copy TSV + Export */}
+        {/* Right: Picker Filter + Search + Copy + Export */}
         <div className="flex flex-wrap items-center gap-2">
+          {uniquePickers.length > 1 && (
+            <select
+              value={pickerFilter}
+              onChange={(e) => setPickerFilter(e.target.value)}
+              aria-label={t('Filter by picker', 'تصفية بالـ Picker')}
+              className="h-8 px-2.5 text-xs bg-white border border-[#D7DDE2] hover:border-[#B5BEC6] rounded-md font-mono text-[#0F1111] focus:outline-none focus:border-[#E47911] transition-colors"
+              dir="ltr"
+            >
+              <option value="ALL">{t('All pickers', 'الكل')}</option>
+              {uniquePickers.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          )}
+
           <div className="relative">
             <Search
               className="w-3.5 h-3.5 text-[#565959] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -217,26 +474,45 @@ export function ResultsStep({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('Search Order ID, ASIN, Picker...', 'بحث...')}
-              className="w-44 sm:w-52 h-8 ps-8 pe-2.5 text-xs bg-white border border-[#D5D9D9] rounded focus:outline-none focus:border-[#E47911]"
+              placeholder={t('Search Order ID, ASIN...', 'بحث...')}
+              className="w-40 sm:w-48 h-8 ps-8 pe-7 text-xs bg-white border border-[#D7DDE2] hover:border-[#B5BEC6] rounded-md focus:outline-none focus:border-[#E47911] transition-colors"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label={t('Clear search', 'مسح البحث')}
+                className="absolute end-1.5 top-1/2 -translate-y-1/2 p-0.5 text-[#888C8C] hover:text-[#0F1111]"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           <button
             type="button"
             disabled={activeCount === 0}
-            onClick={handleCopyTsv}
-            className="h-8 px-3.5 rounded bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+            onClick={() => void handleCopy()}
+            title={
+              copyWithHeaders
+                ? t('Copy with headers (Ctrl+Shift+C)', 'نسخ مع العناوين (Ctrl+Shift+C)')
+                : t('Copy without headers (Ctrl+Shift+C)', 'نسخ بدون عناوين (Ctrl+Shift+C)')
+            }
+            className={`h-8 px-3.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 ${
+              copiedCount !== null
+                ? 'bg-[#067D62] text-white'
+                : 'bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111]'
+            }`}
           >
-            {copied ? (
+            {copiedCount !== null ? (
               <>
                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                {t('Copied', 'تم النسخ')}
+                <span>{t(`Copied ${copiedCount}`, `تم نسخ ${copiedCount}`)}</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                {t('Copy TSV', 'نسخ TSV')}
+                <span>{t('Copy', 'نسخ')}</span>
               </>
             )}
           </button>
@@ -247,7 +523,7 @@ export function ResultsStep({
               disabled={activeCount === 0}
               onClick={() => setExportOpen((v) => !v)}
               aria-expanded={exportOpen}
-              className="h-8 px-2.5 rounded bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+              className="h-8 px-2.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{t('Export', 'تصدير')}</span>
@@ -255,14 +531,14 @@ export function ResultsStep({
             </button>
 
             {exportOpen && (
-              <div className="absolute end-0 mt-1.5 w-44 bg-white border border-[#D5D9D9] rounded-md shadow-lg py-1 z-30 text-xs">
+              <div className="absolute end-0 mt-1.5 w-44 bg-white border border-[#D7DDE2] rounded-lg shadow-lg py-1 z-30 text-xs">
                 <button
                   type="button"
                   onClick={() => {
                     downloadTabCsv(activeTab, branch, filteredValidation, filteredBuilder);
                     setExportOpen(false);
                   }}
-                  className="w-full px-3 py-2 text-start hover:bg-[#F7F8F8] text-[#0F1111]"
+                  className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
                 >
                   {t('CSV (current tab)', 'CSV (الجدول الحالي)')}
                 </button>
@@ -272,7 +548,7 @@ export function ResultsStep({
                     downloadTabXlsx(activeTab, branch, filteredValidation, filteredBuilder);
                     setExportOpen(false);
                   }}
-                  className="w-full px-3 py-2 text-start hover:bg-[#F7F8F8] text-[#0F1111]"
+                  className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
                 >
                   {t('Excel (current tab)', 'Excel (الجدول الحالي)')}
                 </button>
@@ -283,7 +559,7 @@ export function ResultsStep({
                     downloadCombinedWorkbook(output, branch);
                     setExportOpen(false);
                   }}
-                  className="w-full px-3 py-2 text-start hover:bg-[#F7F8F8] text-[#0F1111] font-medium"
+                  className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111] font-medium"
                 >
                   {t('Both Sheets (.xlsx)', 'الجدولان معاً (.xlsx)')}
                 </button>
@@ -293,113 +569,174 @@ export function ResultsStep({
         </div>
       </div>
 
-      {/* Table */}
-      <div className="overflow-x-auto">
+      {/* Scrollable Table with Sticky Header */}
+      <div className="overflow-auto max-h-[calc(100vh-285px)] min-h-[260px]">
         {activeTab === 'builder' ? (
-          <table className="w-full text-xs border-collapse min-w-[820px]">
+          <table className="w-full text-xs border-collapse min-w-[860px]">
             <thead>
-              <tr className="bg-[#F7F8F8] border-b border-[#D5D9D9] text-[#565959] font-semibold">
-                {READY_BUILDER_HEADERS.map((h) => (
-                  <th
-                    key={h}
-                    className={`px-3 py-2.5 whitespace-nowrap ${
-                      h === 'Quantity' ? 'text-end' : 'text-start'
+              <tr>{READY_BUILDER_HEADERS.map(renderSortHeader)}</tr>
+            </thead>
+            <tbody className="divide-y divide-[#EFF2F4]">
+              {pageBuilder.map((row) => {
+                const orderCellKey = `b-o-${row.orderId}-${row.asin}`;
+                const asinCellKey = `b-a-${row.orderId}-${row.asin}`;
+                return (
+                  <tr
+                    key={`${row.orderId}-${row.asin}`}
+                    className={`transition-colors ${
+                      row.matched ? 'hover:bg-[#F7F9FB]' : 'bg-[#FFF5F3] hover:bg-[#FFECE8]'
                     }`}
                   >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EAEDED]">
-              {pageBuilder.map((row) => (
-                <tr
-                  key={`${row.orderId}-${row.asin}`}
-                  className={row.matched ? 'hover:bg-[#FAFAFA]' : 'bg-[#FFF5F5] hover:bg-[#FFEFEF]'}
-                >
-                  <td className="px-3 py-2 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
-                    {formatDisplayDate(row.shipIso) || row.date}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                    {row.orderId}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                    {row.asin}
-                  </td>
-                  <td className="px-3 py-2 max-w-[260px] truncate text-[#0F1111]" title={row.product}>
-                    {row.product}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap text-[#0F1111]" dir="ltr">
-                    {row.picker || '—'}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap tabular-nums" dir="ltr">
-                    {row.matched ? (
-                      extractOutboundDateOnly(row.outbound)
-                    ) : (
-                      <span className="text-[#B12704] font-medium">{t('Missing', 'مفقود')}</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap font-mono tabular-nums text-[#0F1111]" dir="ltr">
-                    {row.pickTimestamp || '—'}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                    {row.pickLocation || '—'}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap text-end font-mono tabular-nums text-[#0F1111]" dir="ltr">
-                    {row.quantity || '—'}
-                  </td>
-                </tr>
-              ))}
+                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
+                      {formatDisplayDate(row.shipIso) || row.date}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySingleCell(orderCellKey, row.orderId)}
+                        title={t('Click to copy Order ID', 'اضغط لنسخ رقم الطلب')}
+                        className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
+                      >
+                        <span>{row.orderId}</span>
+                        {copiedCellKey === orderCellKey && (
+                          <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
+                        )}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySingleCell(asinCellKey, row.asin)}
+                        title={t('Click to copy ASIN', 'اضغط لنسخ ASIN')}
+                        className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
+                      >
+                        <span>{row.asin}</span>
+                        {copiedCellKey === asinCellKey && (
+                          <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
+                        )}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2.5 max-w-[270px] truncate text-[#0F1111]" title={row.product}>
+                      {row.product}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
+                      {row.picker || '—'}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums" dir="ltr">
+                      {row.matched ? (
+                        extractOutboundDateOnly(row.outbound)
+                      ) : (
+                        <span className="text-[#B12704] font-medium">{t('Missing', 'مفقود')}</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap font-mono tabular-nums text-[#0F1111]" dir="ltr">
+                      {row.pickTimestamp || '—'}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
+                      {row.pickLocation || '—'}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap text-end font-mono tabular-nums text-[#0F1111]" dir="ltr">
+                      {row.quantity || '—'}
+                    </td>
+                  </tr>
+                );
+              })}
               {pageBuilder.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-xs text-[#565959]">
-                    {t('No matching rows.', 'لا توجد صفوف مطابقة.')}
+                  <td colSpan={9} className="px-4 py-12 text-center text-xs text-[#565959]">
+                    {t('No matching rows.', 'لا توجد صفوف مطابقة.')}{' '}
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuery('');
+                          setPickerFilter('ALL');
+                          onChangeMissingOnly(false);
+                        }}
+                        className="text-[#007185] hover:underline font-medium ms-1"
+                      >
+                        {t('Reset filters', 'إعادة ضبط البحث')}
+                      </button>
+                    )}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         ) : (
-          <table className="w-full text-xs border-collapse min-w-[720px]">
+          <table className="w-full text-xs border-collapse min-w-[740px]">
             <thead>
-              <tr className="bg-[#F7F8F8] border-b border-[#D5D9D9] text-[#565959] font-semibold">
-                {READY_VALIDATION_HEADERS.map((h) => (
-                  <th key={h} className="px-3 py-2.5 text-start whitespace-nowrap">
-                    {h}
-                  </th>
-                ))}
-              </tr>
+              <tr>{READY_VALIDATION_HEADERS.map(renderSortHeader)}</tr>
             </thead>
-            <tbody className="divide-y divide-[#EAEDED]">
-              {pageValidation.map((row) => (
-                <tr
-                  key={`${row.orderId}-${row.asin}`}
-                  className={row.matched ? 'hover:bg-[#FAFAFA]' : 'bg-[#FFF5F5] hover:bg-[#FFEFEF]'}
-                >
-                  <td className="px-3 py-2 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
-                    {formatDisplayDate(row.shipIso) || row.date}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                    {row.orderId}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                    {row.asin}
-                  </td>
-                  <td className="px-3 py-2 max-w-[300px] truncate text-[#0F1111]" title={row.product}>
-                    {row.product}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap text-[#0F1111]" dir="ltr">
-                    {row.concessionReason}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap text-[#0F1111]" dir="ltr">
-                    {row.picker || '—'}
-                  </td>
-                </tr>
-              ))}
+            <tbody className="divide-y divide-[#EFF2F4]">
+              {pageValidation.map((row) => {
+                const orderCellKey = `v-o-${row.orderId}-${row.asin}`;
+                const asinCellKey = `v-a-${row.orderId}-${row.asin}`;
+                return (
+                  <tr
+                    key={`${row.orderId}-${row.asin}`}
+                    className={`transition-colors ${
+                      row.matched ? 'hover:bg-[#F7F9FB]' : 'bg-[#FFF5F3] hover:bg-[#FFECE8]'
+                    }`}
+                  >
+                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
+                      {formatDisplayDate(row.shipIso) || row.date}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySingleCell(orderCellKey, row.orderId)}
+                        title={t('Click to copy Order ID', 'اضغط لنسخ رقم الطلب')}
+                        className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
+                      >
+                        <span>{row.orderId}</span>
+                        {copiedCellKey === orderCellKey && (
+                          <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
+                        )}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySingleCell(asinCellKey, row.asin)}
+                        title={t('Click to copy ASIN', 'اضغط لنسخ ASIN')}
+                        className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
+                      >
+                        <span>{row.asin}</span>
+                        {copiedCellKey === asinCellKey && (
+                          <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
+                        )}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2.5 max-w-[300px] truncate text-[#0F1111]" title={row.product}>
+                      {row.product}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap text-[#0F1111]" dir="ltr">
+                      {row.concessionReason}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
+                      {row.picker || '—'}
+                    </td>
+                  </tr>
+                );
+              })}
               {pageValidation.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-xs text-[#565959]">
-                    {t('No matching rows.', 'لا توجد صفوف مطابقة.')}
+                  <td colSpan={6} className="px-4 py-12 text-center text-xs text-[#565959]">
+                    {t('No matching rows.', 'لا توجد صفوف مطابقة.')}{' '}
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuery('');
+                          setPickerFilter('ALL');
+                          onChangeMissingOnly(false);
+                        }}
+                        className="text-[#007185] hover:underline font-medium ms-1"
+                      >
+                        {t('Reset filters', 'إعادة ضبط البحث')}
+                      </button>
+                    )}
                   </td>
                 </tr>
               )}
@@ -410,7 +747,7 @@ export function ResultsStep({
 
       {/* Pagination only when needed */}
       {totalPages > 1 && (
-        <div className="px-4 py-2.5 border-t border-[#EAEDED] bg-[#FAFAFA] flex items-center justify-between text-xs text-[#565959]">
+        <div className="px-4 py-2.5 border-t border-[#EAEDED] bg-[#FAFAFB] flex items-center justify-between text-xs text-[#565959]">
           <span className="tabular-nums">
             {startIdx + 1}–{Math.min(startIdx + PAGE_SIZE, activeCount)} / {activeCount}
           </span>
@@ -420,7 +757,7 @@ export function ResultsStep({
               disabled={safePage <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               aria-label={t('Previous page', 'الصفحة السابقة')}
-              className="h-7 w-7 rounded bg-white border border-[#D5D9D9] inline-flex items-center justify-center hover:bg-[#F0F2F2] disabled:opacity-40"
+              className="h-7 w-7 rounded-md bg-white border border-[#D7DDE2] inline-flex items-center justify-center hover:bg-[#F3F5F7] disabled:opacity-40"
             >
               <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
             </button>
@@ -432,7 +769,7 @@ export function ResultsStep({
               disabled={safePage >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               aria-label={t('Next page', 'الصفحة التالية')}
-              className="h-7 w-7 rounded bg-white border border-[#D5D9D9] inline-flex items-center justify-center hover:bg-[#F0F2F2] disabled:opacity-40"
+              className="h-7 w-7 rounded-md bg-white border border-[#D7DDE2] inline-flex items-center justify-center hover:bg-[#F3F5F7] disabled:opacity-40"
             >
               <ChevronRight className="w-4 h-4 rtl:rotate-180" />
             </button>
