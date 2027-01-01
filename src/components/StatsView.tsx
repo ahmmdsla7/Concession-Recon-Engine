@@ -1,5 +1,5 @@
 import { ArrowLeft, BarChart3, Calendar, Check, ChevronRight, Download, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { formatDisplayDate } from '../lib/dateUtils';
 import { copyTextToClipboard } from '../lib/exporter';
@@ -17,6 +17,7 @@ interface StatsViewProps {
   latestOutput: ReconOutput | null;
   onBack: () => void;
   onRequestClearStats: () => void;
+  onRestoreArchive?: () => void;
 }
 
 type DrilldownFilter =
@@ -30,12 +31,15 @@ export function StatsView({
   latestOutput,
   onBack,
   onRequestClearStats,
+  onRestoreArchive,
 }: StatsViewProps) {
   const { lang, t } = useI18n();
   const [range, setRange] = useState<StatsRange>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [drilldown, setDrilldown] = useState<DrilldownFilter | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showAllPickers, setShowAllPickers] = useState(false);
+  const trendScrollRef = useRef<HTMLDivElement>(null);
 
   const availableMonths = useMemo(
     () => extractAvailableMonths(statsStore.entries, lang),
@@ -49,6 +53,7 @@ export function StatsView({
       setRange('all');
     }
     setDrilldown(null);
+    setShowAllPickers(false);
   }, [branch, availableMonths, selectedMonth]);
 
   useEffect(() => {
@@ -94,9 +99,29 @@ export function StatsView({
     () => Math.max(1, ...summary.dailyTrend.map((d) => d.count)),
     [summary.dailyTrend],
   );
+  const isDenseTrend = summary.dailyTrend.length > 31;
+  const visiblePickers = useMemo(
+    () => (showAllPickers ? summary.topPickers : summary.topPickers.slice(0, 15)),
+    [summary.topPickers, showAllPickers],
+  );
+  const hasRealReasons = useMemo(
+    () => summary.topReasons.some((r) => r.reason !== 'Unspecified'),
+    [summary.topReasons],
+  );
   const maxPicker = summary.topPickers[0]?.count ?? 1;
   const maxProduct = summary.topProducts[0]?.count ?? 1;
   const maxReason = summary.topReasons[0]?.count ?? 1;
+
+  // Keep most recent dates visible when a dense multi-month trend overflows horizontally
+  useEffect(() => {
+    const el = trendScrollRef.current;
+    if (!el) return;
+    if (el.scrollWidth > el.clientWidth) {
+      el.scrollLeft = el.scrollWidth;
+    } else {
+      el.scrollLeft = 0;
+    }
+  }, [branch, range, selectedMonth, summary.dailyTrend.length]);
 
   const quickRanges: { id: Exclude<StatsRange, 'month'>; label: string }[] = [
     { id: 'all', label: t('All time', 'الكل') },
@@ -252,6 +277,17 @@ export function StatsView({
               'كل ملف Concession ترفعه (يومي أو أسبوعي أو شهري كامل) يُضاف هنا تلقائياً بدون أي تكرار.',
             )}
           </p>
+          {branch === 'QCA4' && onRestoreArchive && (
+            <button
+              type="button"
+              onClick={onRestoreArchive}
+              className="mt-4 h-8 px-3.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+            >
+              <span>
+                {t('Restore QCA4 archive (May–Dec 2026)', 'استعادة أرشيف QCA4 (مايو–ديسمبر 2026)')}
+              </span>
+            </button>
+          )}
         </section>
       ) : (
         <>
@@ -348,37 +384,88 @@ export function StatsView({
                 </div>
               </div>
 
-              <div className="overflow-x-auto pb-1">
-                <div className="relative pt-6 pb-6 min-w-max">
+              <div ref={trendScrollRef} className="overflow-x-auto pb-1">
+                <div className="relative pt-5 pb-6 min-w-full w-max">
                   {/* Subtle horizontal grid lines */}
-                  <div className="absolute inset-x-0 top-6 bottom-6 pointer-events-none flex flex-col justify-between">
+                  <div className="absolute inset-x-0 top-5 bottom-6 pointer-events-none flex flex-col justify-between">
                     <div className="border-t border-dashed border-[#E5E8EC]" />
                     <div className="border-t border-dashed border-[#E5E8EC]" />
                     <div className="border-t border-dashed border-[#E5E8EC]" />
                     <div className="border-t border-[#D7DDE2]" />
                   </div>
 
-                  <div className="relative flex items-end gap-2.5 h-36 px-1">
-                    {summary.dailyTrend.map((day) => {
-                      const heightPct = Math.max(6, Math.round((day.count / maxDaily) * 100));
+                  <div
+                    className={`relative flex items-end h-36 px-1 ${
+                      isDenseTrend ? 'gap-[3px]' : 'gap-2.5'
+                    }`}
+                  >
+                    {summary.dailyTrend.map((day, idx) => {
+                      const heightPct = Math.max(4, Math.round((day.count / maxDaily) * 100));
                       const isPeak =
                         summary.peakDay?.iso === day.iso && summary.dailyTrend.length > 1;
                       const share =
                         summary.totalLines > 0
                           ? Math.round((day.count / summary.totalLines) * 1000) / 10
                           : 0;
+                      const prevYm = idx > 0 ? summary.dailyTrend[idx - 1].iso.slice(0, 7) : '';
+                      const ym = day.iso.slice(0, 7);
+                      const isMonthStart = idx === 0 || ym !== prevYm;
+                      const shortMonth = day.display.slice(3, 6);
+
+                      if (isDenseTrend) {
+                        return (
+                          <div
+                            key={day.iso}
+                            className={`flex flex-col items-center justify-end w-2 h-full group relative shrink-0 ${
+                              isMonthStart && idx > 0 ? 'ms-2' : ''
+                            }`}
+                            title={`${day.display} — ${day.count} (${share}%)`}
+                          >
+                            {isMonthStart && idx > 0 && (
+                              <div
+                                className="absolute -start-1.5 top-0 bottom-0 border-s border-dashed border-[#D7DDE2] pointer-events-none"
+                                aria-hidden="true"
+                              />
+                            )}
+                            {isPeak && (
+                              <span className="text-[10px] font-semibold text-[#C7511F] tabular-nums mb-0.5 absolute -top-4 whitespace-nowrap">
+                                {day.count}
+                              </span>
+                            )}
+                            <div className="w-full flex-1 flex items-end justify-center">
+                              <div
+                                className={`w-1.5 rounded-t-[2px] transition-colors ${
+                                  isPeak
+                                    ? 'bg-[#E47911] group-hover:bg-[#C7511F]'
+                                    : 'bg-[#FF9900] group-hover:bg-[#E47911]'
+                                }`}
+                                style={{ height: `${heightPct}%` }}
+                              />
+                            </div>
+                            {isMonthStart && (
+                              <span
+                                className="absolute -bottom-5 start-0 text-[10px] font-medium text-[#565959] whitespace-nowrap"
+                                dir="ltr"
+                              >
+                                {shortMonth}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      }
+
                       return (
                         <div
                           key={day.iso}
-                          className="flex flex-col items-center justify-end w-12 h-full group relative"
+                          className="flex flex-col items-center justify-end w-10 sm:w-12 h-full group relative shrink-0"
                           title={`${day.display} — ${day.count} (${share}%)`}
                         >
-                          <span className="text-[11px] font-semibold text-[#0F1111] tabular-nums mb-1">
+                          <span className="text-[10px] sm:text-[11px] font-semibold text-[#0F1111] tabular-nums mb-1">
                             {day.count}
                           </span>
                           <div className="w-full flex-1 flex items-end justify-center">
                             <div
-                              className={`w-7 rounded-t-[3px] transition-colors ${
+                              className={`w-6 sm:w-7 rounded-t-[3px] transition-colors ${
                                 isPeak
                                   ? 'bg-[#E47911] group-hover:bg-[#C7511F]'
                                   : 'bg-[#FF9900] group-hover:bg-[#E47911]'
@@ -420,7 +507,7 @@ export function StatsView({
                 </p>
               ) : (
                 <div className="divide-y divide-[#F0F2F4]">
-                  {summary.topPickers.map((item, idx) => {
+                  {visiblePickers.map((item, idx) => {
                     const barPct = Math.max(4, Math.round((item.count / maxPicker) * 100));
                     return (
                       <button
@@ -470,6 +557,22 @@ export function StatsView({
                       </button>
                     );
                   })}
+                  {summary.topPickers.length > 15 && (
+                    <div className="pt-2.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllPickers((v) => !v)}
+                        className="text-xs font-medium text-[#007185] hover:text-[#C7511F] hover:underline"
+                      >
+                        {showAllPickers
+                          ? t('Show top 15', 'عرض أول 15 فقط')
+                          : t(
+                              `Show all ${summary.topPickers.length} pickers`,
+                              `عرض كل الـ Pickers (${summary.topPickers.length})`,
+                            )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -545,8 +648,8 @@ export function StatsView({
             </section>
           </div>
 
-          {/* Concession Reasons Breakdown */}
-          {summary.topReasons.length > 0 && (
+          {/* Concession Reasons Breakdown (hidden when archive has no reason column) */}
+          {summary.topReasons.length > 0 && hasRealReasons && (
             <section className="card-surface rounded-lg p-5">
               <div className="flex items-center justify-between gap-2 mb-3.5">
                 <h3 className="text-sm font-semibold text-[#0F1111]">

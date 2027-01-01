@@ -34,6 +34,7 @@ import {
   clearBranchStats,
   loadAppMeta,
   loadBranchState,
+  restoreQca4StatsSeed,
   saveAppMeta,
   saveBranchConfig,
   saveBranchStats,
@@ -526,13 +527,30 @@ export function App() {
     setConfirmClearStatsOpen(false);
     const branch = branchState.branch;
     try {
-      await clearBranchStats(branch);
-      setBranchState((prev) => ({ ...prev, statsStore: createEmptyBranchStats() }));
+      const empty = await clearBranchStats(branch);
+      setBranchState((prev) => ({ ...prev, statsStore: empty }));
       showToast('success', t(`Cleared stats for ${branch}.`, `تم مسح إحصائيات ${branch}.`));
     } catch {
       showToast('error', t('Failed to clear stats.', 'تعذر مسح الإحصائيات.'));
     }
   }, [branchState.branch, showToast, t]);
+
+  const handleRestoreQca4Archive = useCallback(async () => {
+    if (branchState.branch !== 'QCA4') return;
+    try {
+      const next = await restoreQca4StatsSeed(branchState.statsStore);
+      setBranchState((prev) => ({ ...prev, statsStore: next }));
+      showToast(
+        'success',
+        t(
+          `Restored ${next.entries.length.toLocaleString()} historical lines for QCA4.`,
+          `تمت استعادة ${next.entries.length.toLocaleString()} سطر تاريخي لفرع QCA4.`,
+        ),
+      );
+    } catch {
+      showToast('error', t('Failed to restore archive.', 'تعذر استعادة الأرشيف.'));
+    }
+  }, [branchState.branch, branchState.statsStore, showToast, t]);
 
   const handleImportSnapshot = useCallback(
     async (snapshot: BranchSnapshot, target: 'active' | 'snapshot-branch') => {
@@ -653,6 +671,7 @@ export function App() {
             latestOutput={branchState.output}
             onBack={() => setActiveView('workspace')}
             onRequestClearStats={() => setConfirmClearStatsOpen(true)}
+            onRestoreArchive={branchState.branch === 'QCA4' ? () => void handleRestoreQca4Archive() : undefined}
           />
         ) : (
           <>

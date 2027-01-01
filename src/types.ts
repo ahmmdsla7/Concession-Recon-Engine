@@ -164,6 +164,7 @@ export interface BranchStatsStore {
   entries: StatsLedgerEntry[];
   duplicatesSkipped: number;
   updatedAt: string;
+  seededVersion?: number;
 }
 
 export interface BranchState {

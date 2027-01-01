@@ -18,10 +18,40 @@ import type {
   RawOutboundStore,
   ReconOutput,
 } from '../types';
-import { createEmptyBranchStats, mergeIntoStatsLedger } from './stats';
+import { createEmptyBranchStats, mergeIntoStatsLedger, parseSeedTuples } from './stats';
 
 const DB_NAME = 'concession-recon-engine-db';
 const DB_VERSION = 2;
+export const QCA4_SEED_VERSION = 1;
+const QCA4_SEED_URL = '/data/qca4-stats-2026.json';
+
+async function fetchQca4SeedRows() {
+  if (typeof fetch !== 'function') return [];
+  try {
+    const res = await fetch(QCA4_SEED_URL, { cache: 'force-cache' });
+    if (!res.ok) return [];
+    const data: unknown = await res.json();
+    return parseSeedTuples(data, 'QCA4');
+  } catch {
+    return [];
+  }
+}
+
+export async function restoreQca4StatsSeed(
+  existing: BranchStatsStore,
+): Promise<BranchStatsStore> {
+  const seedRows = await fetchQca4SeedRows();
+  if (seedRows.length === 0) return existing;
+  const merged = mergeIntoStatsLedger(
+    { ...existing, seededVersion: QCA4_SEED_VERSION },
+    seedRows,
+    'QCA4',
+    { isSample: false },
+  ).store;
+  const next: BranchStatsStore = { ...merged, seededVersion: QCA4_SEED_VERSION };
+  await saveBranchStats('QCA4', next);
+  return next;
+}
 
 interface AppMeta {
   branches: string[];
@@ -147,12 +177,30 @@ export async function loadBranchState(branchCode: string): Promise<BranchState> 
   }
   const resolvedRawConcession = rawConcession ?? createEmptyRawConcession();
   let resolvedStats = savedStats ?? createEmptyBranchStats();
+  let statsDirty = false;
+
   if (!savedStats && resolvedRawConcession.rows.length > 0) {
     resolvedStats = mergeIntoStatsLedger(
       createEmptyBranchStats(),
       resolvedRawConcession.rows,
       branch,
     ).store;
+    statsDirty = true;
+  }
+
+  // Seed historical May–Dec 2026 archive strictly into branch QCA4 once per browser.
+  if (branch === 'QCA4' && (resolvedStats.seededVersion ?? 0) < QCA4_SEED_VERSION) {
+    const seedRows = await fetchQca4SeedRows();
+    if (seedRows.length > 0) {
+      resolvedStats = mergeIntoStatsLedger(resolvedStats, seedRows, 'QCA4', {
+        isSample: false,
+      }).store;
+      resolvedStats = { ...resolvedStats, seededVersion: QCA4_SEED_VERSION };
+      statsDirty = true;
+    }
+  }
+
+  if (statsDirty) {
     await db.put('branchStats', resolvedStats, branch);
   }
 
@@ -233,8 +281,11 @@ export async function saveBranchStats(
   await db.put('branchStats', store, normalizeBranchCode(branchCode));
 }
 
-export async function clearBranchStats(branchCode: string): Promise<void> {
-  await saveBranchStats(branchCode, createEmptyBranchStats());
+export async function clearBranchStats(branchCode: string): Promise<BranchStatsStore> {
+  const branch = normalizeBranchCode(branchCode);
+  const empty = createEmptyBranchStats(branch === 'QCA4' ? QCA4_SEED_VERSION : undefined);
+  await saveBranchStats(branch, empty);
+  return empty;
 }
 
 /** Clears temporary working files & outputs across all branches while keeping meta, config, and lifetime stats. */

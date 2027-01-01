@@ -51,12 +51,54 @@ export function extractAvailableMonths(
     }));
 }
 
-export function createEmptyBranchStats(): BranchStatsStore {
+export function createEmptyBranchStats(seededVersion?: number): BranchStatsStore {
   return {
     entries: [],
     duplicatesSkipped: 0,
     updatedAt: '',
+    ...(seededVersion !== undefined ? { seededVersion } : {}),
   };
+}
+
+export function cleanProductTitle(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!s || s.toLowerCase() === 'null') return '';
+  return s;
+}
+
+/**
+ * Converts compact JSON seed tuples [shipIso, orderId, asin, product, picker]
+ * into ConcessionRow items for deduplicated import via mergeIntoStatsLedger.
+ */
+export function parseSeedTuples(raw: unknown, branch: string): ConcessionRow[] {
+  if (!Array.isArray(raw)) return [];
+  const wh = normalizeBranchCode(branch);
+  const rows: ConcessionRow[] = [];
+
+  for (const item of raw) {
+    if (!Array.isArray(item) || item.length < 3) continue;
+    const shipIso = String(item[0] ?? '').trim();
+    const orderId = cleanId(item[1]);
+    const asin = cleanId(item[2]).toUpperCase();
+    const product = cleanProductTitle(item[3]);
+    const picker = String(item[4] ?? '').trim();
+    if (!shipIso || (!orderId && !asin)) continue;
+    rows.push({
+      fingerprint: `seed|${wh}|${shipIso}|${orderId}|${asin}`,
+      warehouseId: wh,
+      shipIso,
+      shipDay: formatDisplayDate(shipIso),
+      orderId,
+      asin,
+      product,
+      concessionReason: '',
+      picker,
+      quantity: '',
+      sourceFile: `${wh}_history_2026`,
+    });
+  }
+
+  return rows;
 }
 
 /**
@@ -117,11 +159,14 @@ export function mergeIntoStatsLedger(
     const key = buildStatsDedupKey(row);
     const current = byKey.get(key);
     if (current) {
-      // Enrich missing fields without double-counting the line
-      if (!current.picker && row.picker.trim()) current.picker = row.picker.trim();
-      if (!current.product && row.product.trim()) current.product = row.product.trim();
-      if (!current.concessionReason && row.concessionReason.trim()) {
-        current.concessionReason = row.concessionReason.trim();
+      // Enrich missing or literal-"null" fields without double-counting the line
+      const incomingPicker = row.picker.trim();
+      const incomingProduct = cleanProductTitle(row.product);
+      const incomingReason = row.concessionReason.trim();
+      if (!current.picker && incomingPicker) current.picker = incomingPicker;
+      if (!cleanProductTitle(current.product) && incomingProduct) current.product = incomingProduct;
+      if (!current.concessionReason && incomingReason) {
+        current.concessionReason = incomingReason;
       }
       skippedDup++;
       continue;
@@ -133,7 +178,7 @@ export function mergeIntoStatsLedger(
       shipIso: row.shipIso.trim(),
       orderId: cleanId(row.orderId),
       asin: cleanId(row.asin).toUpperCase(),
-      product: row.product.trim(),
+      product: cleanProductTitle(row.product),
       concessionReason: row.concessionReason.trim(),
       picker: row.picker.trim(),
       isSample: isSample || undefined,
@@ -147,6 +192,7 @@ export function mergeIntoStatsLedger(
       entries: Array.from(byKey.values()),
       duplicatesSkipped: existing.duplicatesSkipped + skippedDup,
       updatedAt: nowIso,
+      ...(existing.seededVersion !== undefined ? { seededVersion: existing.seededVersion } : {}),
     },
     added,
     skippedDup,
@@ -264,13 +310,14 @@ export function computeBranchStats(
     }
 
     const asinKey = e.asin.trim().toUpperCase();
+    const cleanedProd = cleanProductTitle(e.product);
     if (asinKey) {
       let pBucket = productMap.get(asinKey);
       if (!pBucket) {
-        pBucket = { product: e.product.trim() || asinKey, count: 0, pickers: new Set<string>() };
+        pBucket = { product: cleanedProd || asinKey, count: 0, pickers: new Set<string>() };
         productMap.set(asinKey, pBucket);
-      } else if ((!pBucket.product || pBucket.product === asinKey) && e.product.trim()) {
-        pBucket.product = e.product.trim();
+      } else if ((!pBucket.product || pBucket.product === asinKey) && cleanedProd) {
+        pBucket.product = cleanedProd;
       }
       pBucket.count++;
       if (pickerKey) pBucket.pickers.add(pickerKey.toLowerCase());
@@ -302,8 +349,7 @@ export function computeBranchStats(
         topReason,
       };
     })
-    .sort((a, b) => b.count - a.count || a.picker.localeCompare(b.picker))
-    .slice(0, 15);
+    .sort((a, b) => b.count - a.count || a.picker.localeCompare(b.picker));
 
   const topProducts: ProductStat[] = Array.from(productMap.entries())
     .map(([asin, data]) => ({
