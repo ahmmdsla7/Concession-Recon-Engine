@@ -101,9 +101,9 @@ function buildSampleWorkbooks(branch: string): {
       'quantity',
     ],
     // Match 402-8812041-1102391
-    [branch, 'Outbound_Pick', `${d0} 14:22:35`, 'CH-A12-03', 'B09K7M2P1Q', 'customer_order', '402-8812041-1102391', 2],
+    [branch, 'Outbound_Pick', `${d0} 14:22:35`, 'P-1-C138B112', 'B09K7M2P1Q', 'customer_order', '402-8812041-1102391', -2],
     // Exact duplicate -> skippedDup
-    [branch, 'Outbound_Pick', `${d0} 14:22:35`, 'ch-a12-03', 'B09K7M2P1Q', 'customer_order', '402-8812041-1102391', 2],
+    [branch, 'Outbound_Pick', `${d0} 14:22:35`, 'p-1-c138b112', 'B09K7M2P1Q', 'customer_order', '402-8812041-1102391', -2],
     // Repeated header row mid-file -> skipped silently
     [
       'warehouseId',
@@ -116,14 +116,14 @@ function buildSampleWorkbooks(branch: string): {
       'quantity',
     ],
     // Midnight wrap test with comma AM/PM ("MM/DD/YYYY, 12:00:04 AM" -> 00:00:04 -> Pick Timestamp 23:59:54)
-    [branch, 'outbound', `${isoToUsDate(d0)}, 12:00:04 AM`, 'CH-B04-01', 'B08X3N9T4R', 'customer_order', '402-8812099-4412008', 1],
+    [branch, 'outbound', `${isoToUsDate(d0)}, 12:00:04 AM`, 'P-1-C139D111', 'B08X3N9T4R', 'customer_order', '402-8812099-4412008', -1],
     // Multi-candidate for 402-8812155-7721904: wrong ASIN on same date (+1) vs exact ASIN on same date (+3)
-    [branch, 'Outbound_Pick', `${d0} 11:05:10`, 'AM-C02-02', 'B00OTHER99', 'customer_order', '402-8812155-7721904', 1],
-    [branch, 'Outbound_Pick', `${isoToUsDate(d0)}, 3:40:18 PM`, 'AM-D09-04', 'B07Q5V8W2K', 'customer_order', '402-8812155-7721904', 1],
+    [branch, 'Outbound_Pick', `${d0} 11:05:10`, 'P-1-A108C120', 'B00OTHER99', 'customer_order', '402-8812155-7721904', -1],
+    [branch, 'Outbound_Pick', `${isoToUsDate(d0)}, 3:40:18 PM`, 'HAZ-A101D172', 'B07Q5V8W2K', 'customer_order', '402-8812155-7721904', -1],
     // Non-outbound process -> skippedProc
     [branch, 'Inbound_Receive', `${d0} 08:15:00`, 'RCV-01', 'B09K7M2P1Q', 'purchase_order', 'PO-99102', 24],
     // Other branch -> skippedWh
-    [otherWh, 'Outbound_Pick', `${d0} 14:22:35`, 'CH-A12-03', 'B09K7M2P1Q', 'customer_order', '402-9900112-3345120', 1],
+    [otherWh, 'Outbound_Pick', `${d0} 14:22:35`, 'P-1-C138B112', 'B09K7M2P1Q', 'customer_order', '402-9900112-3345120', -1],
   ];
 
   // Outbound File B (shuffled column order to verify canonical alignment)
@@ -138,14 +138,14 @@ function buildSampleWorkbooks(branch: string): {
       'referenceIdType',
       'quantity',
     ],
-    ['402-7745120-3301876', 'B0C2J6R5M9', `${d1}T09:12:45`, branch, 'FZ-A03-02', 'Outbound_Pick', 'customer_order', 1],
-    ['402-6620341-5520183', 'B07M9D2F6S', `${d2} 16:45:00`, branch, 'CH-C08-05', 'outbound', 'customer_order', 3],
-    ['402-5519082-2284710', 'B08F4K1N7V', `${isoToUsDate(d3)}, 7:30:12 PM`, branch, 'FZ-B01-01', 'Outbound_Pick', 'customer_order', 1],
-    ['402-4490211-8839201', 'B09R3L8C2X', `${d4} 10:05:22`, branch, 'AM-A01-03', 'Outbound_Pick', 'customer_order', 2],
-    ['402-3381904-1192837', 'B08K5P7G1W', `${d5} 18:19:50`, branch, 'CH-A05-02', 'Outbound_Pick', 'customer_order', 1],
-    ['402-2270815-4451092', 'B0B1N6T4Q8', `${d6} 12:33:09`, branch, 'AM-E11-01', 'Outbound_Pick', 'customer_order', 1],
+    ['402-7745120-3301876', 'B0C2J6R5M9', `${d1}T09:12:45`, branch, 'P-1-F136A122', 'Outbound_Pick', 'customer_order', -1],
+    ['402-6620341-5520183', 'B07M9D2F6S', `${d2} 16:45:00`, branch, 'P-1-C139E122', 'outbound', 'customer_order', -3],
+    ['402-5519082-2284710', 'B08F4K1N7V', `${isoToUsDate(d3)}, 7:30:12 PM`, branch, 'P-1-F137C153', 'Outbound_Pick', 'customer_order', -1],
+    ['402-4490211-8839201', 'B09R3L8C2X', `${d4} 10:05:22`, branch, 'P-1-A145F120', 'Outbound_Pick', 'customer_order', -2],
+    ['402-3381904-1192837', 'B08K5P7G1W', `${d5} 18:19:50`, branch, 'EGG-BIN', 'Outbound_Pick', 'customer_order', -1],
+    ['402-2270815-4451092', 'B0B1N6T4Q8', `${d6} 12:33:09`, branch, 'WATER_BIN', 'Outbound_Pick', 'customer_order', -1],
     // Non customer_order referenceIdType -> kept in raw but ignored during matching
-    ['402-8812290-9910442', 'B0BN4L1C8Z', `${d0} 15:00:00`, branch, 'AM-B02-01', 'Outbound_Pick', 'removal_order', 1],
+    ['402-8812290-9910442', 'B0BN4L1C8Z', `${d0} 15:00:00`, branch, 'P-1-A101C120', 'Outbound_Pick', 'removal_order', -1],
   ];
 
   const wbOutA = XLSX.utils.book_new();

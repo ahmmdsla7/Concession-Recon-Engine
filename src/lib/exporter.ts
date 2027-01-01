@@ -18,10 +18,10 @@ function cleanTsvCell(value: unknown): string {
 }
 
 function normalizeDisplayDateCell(dateVal: string, shipIso: string): string {
-  if (dateVal && /^[A-Z][a-z]{2}\s\d{2},\s\d{4}$/.test(dateVal.trim())) {
-    return dateVal.trim();
+  if (shipIso && /^\d{4}-\d{2}-\d{2}$/.test(shipIso.trim())) {
+    return formatDisplayDate(shipIso.trim());
   }
-  return formatDisplayDate(shipIso || dateVal);
+  return extractOutboundDateOnly(dateVal);
 }
 
 function normalizePickTimestampCell(val: string): string {

@@ -150,7 +150,7 @@ export function createDefaultConfig(): BranchConfig {
     customReasons: [],
     selectedDaysMode: 'ALL',
     selectedDays: [],
-    copyWithHeaders: true,
+    copyWithHeaders: false,
     reasonsSchemaVersion: REASONS_SCHEMA_VERSION,
   };
 }

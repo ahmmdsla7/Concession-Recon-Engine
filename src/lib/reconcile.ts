@@ -127,7 +127,7 @@ export function processDailyData(
     const orderId = c.orderId.trim();
     const normOrder = orderId.toLowerCase();
     const asinUpper = c.asin.trim().toUpperCase();
-    const displayDate = c.shipDay || formatDisplayDate(c.shipIso);
+    const displayDate = formatDisplayDate(c.shipIso) || c.shipDay;
     const daySortTs = isoDateToSortTs(c.shipIso);
     const shipEodEpoch = isoDateToEodEpochSec(c.shipIso);
 

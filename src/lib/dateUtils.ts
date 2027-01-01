@@ -138,16 +138,16 @@ export function partsToLiteralTimestamp(p: DateTimeParts): string {
   return `${partsToIsoDate(p)} ${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`;
 }
 
-/** Formats "YYYY-MM-DD" into "MMM dd, yyyy" (e.g. "Jan 05, 2027"). */
+/** Formats "YYYY-MM-DD" into "dd-MMM-yy" (e.g. "27-Dec-26"), matching Ready CSV exports. */
 export function formatDisplayDate(isoDate: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
   if (!m) return isoDate;
-  const year = Number(m[1]);
+  const yy = m[1].slice(-2);
   const monthIdx = Number(m[2]) - 1;
   const day = Number(m[3]);
   const monthLabel = SHORT_MONTHS[monthIdx];
   if (!monthLabel) return isoDate;
-  return `${monthLabel} ${pad2(day)}, ${year}`;
+  return `${pad2(day)}-${monthLabel}-${yy}`;
 }
 
 function expandTwoDigitYear(y: number): number {
@@ -224,11 +224,11 @@ export function parseConcessionIsoDate(value: unknown): string | null {
     if (mo && isValidYMD(y, mo, d)) return partsToIsoDate({ year: y, month: mo, day: d });
   }
 
-  const dmyText = /^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})/.exec(raw);
+  const dmyText = /^(\d{1,2})[\s-]+([A-Za-z]{3,9})[\s-]+(\d{2,4})/.exec(raw);
   if (dmyText) {
     const d = Number(dmyText[1]);
     const mo = MONTH_NAME_MAP[dmyText[2].toLowerCase()];
-    const y = Number(dmyText[3]);
+    const y = expandTwoDigitYear(Number(dmyText[3]));
     if (mo && isValidYMD(y, mo, d)) return partsToIsoDate({ year: y, month: mo, day: d });
   }
 
@@ -308,6 +308,17 @@ export function parseOutboundTimestamp(value: unknown): string | null {
     }
   }
 
+  // dd-MMM-yy or dd MMM yyyy (e.g. "27-Dec-26")
+  const dmyText = /^(\d{1,2})[\s-]+([A-Za-z]{3,9})[\s-]+(\d{2,4})$/.exec(raw);
+  if (dmyText) {
+    const d = Number(dmyText[1]);
+    const mo = MONTH_NAME_MAP[dmyText[2].toLowerCase()];
+    const y = expandTwoDigitYear(Number(dmyText[3]));
+    if (mo && isValidYMD(y, mo, d)) {
+      return partsToLiteralTimestamp({ year: y, month: mo, day: d, hour: 0, minute: 0, second: 0 });
+    }
+  }
+
   // Fallback native parse converted to Africa/Cairo
   const parsed = new Date(raw);
   const parts = dateToCairoParts(parsed);
@@ -374,17 +385,17 @@ export function formatLiteralMonthDayYear(isoDate: string): string {
 
 /**
  * Strips any time/timestamp component from an Outbound column value and formats
- * it as literal "MMMM dd, yyyy" (exact Code.gs Ready_Builder Outbound format).
+ * it as date-only "dd-MMM-yy" (e.g. "27-Dec-26"), matching Ready_Builder exports.
  */
 export function extractOutboundDateOnly(value: string): string {
   const raw = String(value ?? '').trim();
   if (!raw) return '';
   const isoPrefix = /^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$/.exec(raw);
-  if (isoPrefix) return formatLiteralMonthDayYear(isoPrefix[1]);
+  if (isoPrefix) return formatDisplayDate(isoPrefix[1]);
   const parsedTs = parseOutboundTimestamp(raw);
-  if (parsedTs) return formatLiteralMonthDayYear(parsedTs.slice(0, 10));
+  if (parsedTs) return formatDisplayDate(parsedTs.slice(0, 10));
   const parsedIso = parseConcessionIsoDate(raw);
-  if (parsedIso) return formatLiteralMonthDayYear(parsedIso);
+  if (parsedIso) return formatDisplayDate(parsedIso);
   return raw;
 }
 
