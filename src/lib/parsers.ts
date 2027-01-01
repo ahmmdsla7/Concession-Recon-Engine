@@ -99,6 +99,7 @@ function buildConcessionFingerprint(row: {
 
 export interface ParseConcessionOutput {
   rows: ConcessionRow[];
+  allBranchRows: ConcessionRow[];
   stats: ConcessionImportStats;
   warnings: string[];
 }
@@ -288,8 +289,12 @@ export function parseConcessionFiles(
     if (!c.isExisting) newlyKept++;
   }
 
+  // All valid newly imported rows for this branch (uncapped, used for lifetime/monthly Stats ledger)
+  const allBranchRows = candidates.filter((c) => !c.isExisting).map((c) => c.row);
+
   return {
     rows: keptRows,
+    allBranchRows,
     stats: {
       kept: newlyKept,
       skippedWh,

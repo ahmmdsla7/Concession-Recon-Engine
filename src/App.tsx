@@ -298,7 +298,7 @@ export function App() {
           };
           const merged = mergeIntoStatsLedger(
             branchState.statsStore,
-            res.concessions,
+            res.concessionStatsRows,
             branchState.branch,
             { isSample: autoRun },
           );

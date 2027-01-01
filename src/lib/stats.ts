@@ -7,7 +7,49 @@ import type {
 } from '../types';
 import { formatDisplayDate, getTodayCairoIso } from './dateUtils';
 
-export type StatsRange = 'all' | '30d' | '7d';
+export type StatsRange = 'all' | '30d' | '7d' | 'month';
+
+export interface MonthOption {
+  /** Format "YYYY-MM", e.g. "2026-12". */
+  key: string;
+  label: string;
+  count: number;
+}
+
+export function formatMonthLabel(monthKey: string, lang: 'en' | 'ar' = 'en'): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthKey.trim());
+  if (!m) return monthKey;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 15));
+  try {
+    return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-US', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(dt);
+  } catch {
+    return monthKey;
+  }
+}
+
+export function extractAvailableMonths(
+  entries: StatsLedgerEntry[],
+  lang: 'en' | 'ar' = 'en',
+): MonthOption[] {
+  const counts = new Map<string, number>();
+  for (const e of entries) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(e.shipIso)) {
+      const ym = e.shipIso.slice(0, 7);
+      counts.set(ym, (counts.get(ym) ?? 0) + 1);
+    }
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([key, count]) => ({
+      key,
+      label: formatMonthLabel(key, lang),
+      count,
+    }));
+}
 
 export function createEmptyBranchStats(): BranchStatsStore {
   return {
@@ -166,12 +208,14 @@ export interface BranchStatsSummary {
   filteredEntriesCount: number;
   allTimeLines: number;
   hasSampleOnly: boolean;
+  scopedEntries: StatsLedgerEntry[];
 }
 
 export function computeBranchStats(
   entries: StatsLedgerEntry[],
   range: StatsRange,
   latestOutput?: ReconOutput | null,
+  monthKey?: string | null,
 ): BranchStatsSummary {
   const allDates = entries
     .map((e) => e.shipIso)
@@ -186,9 +230,12 @@ export function computeBranchStats(
         ? shiftIsoDate(anchorIso, -29)
         : null;
 
-  const scoped = cutoffIso
-    ? entries.filter((e) => e.shipIso && e.shipIso >= cutoffIso)
-    : entries;
+  const scoped =
+    range === 'month' && monthKey
+      ? entries.filter((e) => e.shipIso && e.shipIso.startsWith(`${monthKey}-`))
+      : cutoffIso
+        ? entries.filter((e) => e.shipIso && e.shipIso >= cutoffIso)
+        : entries;
 
   const totalLines = scoped.length;
   const orderSet = new Set<string>();
@@ -323,6 +370,7 @@ export function computeBranchStats(
     filteredEntriesCount: scoped.length,
     allTimeLines: entries.length,
     hasSampleOnly: entries.length > 0 && entries.every((e) => Boolean(e.isSample)),
+    scopedEntries: scoped,
   };
 }
 
@@ -334,11 +382,11 @@ function escapeCsv(val: string | number): string {
 
 export function downloadBranchStatsCsv(
   branch: string,
-  range: StatsRange,
+  rangeLabel: string,
   summary: BranchStatsSummary,
 ): void {
   const lines: string[][] = [
-    ['Branch Stats', branch, 'Range', range.toUpperCase()],
+    ['Branch Stats', branch, 'Period', rangeLabel],
     ['Unique Concession Lines', String(summary.totalLines)],
     ['Unique Orders', String(summary.uniqueOrders)],
     ['Affected Pickers', String(summary.uniquePickers)],
@@ -376,12 +424,13 @@ export function downloadBranchStatsCsv(
     ...summary.dailyTrend.map((d) => [d.display, d.iso, String(d.count)]),
   ];
 
+  const safeRange = rangeLabel.replace(/[^A-Za-z0-9_-]+/g, '_');
   const csv = '\uFEFF' + lines.map((row) => row.map(escapeCsv).join(',')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Stats_${branch}_${range}_${getTodayCairoIso()}.csv`;
+  a.download = `Stats_${branch}_${safeRange}_${getTodayCairoIso()}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

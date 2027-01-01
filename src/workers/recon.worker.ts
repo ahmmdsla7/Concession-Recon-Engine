@@ -24,6 +24,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       }
 
       let concessions = req.existingConcessions;
+      let concessionStatsRows: typeof req.existingConcessions = [];
       let outbounds = req.existingOutbounds;
       let outboundHeaders = req.existingOutboundHeaders;
       let concessionStats = null;
@@ -45,6 +46,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
           },
         );
         concessions = res.rows;
+        concessionStatsRows = res.allBranchRows;
         concessionStats = res.stats;
         warnings.push(...res.warnings);
       }
@@ -73,6 +75,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         type: 'import-done',
         result: {
           concessions,
+          concessionStatsRows,
           outbounds,
           outboundHeaders,
           concessionStats,

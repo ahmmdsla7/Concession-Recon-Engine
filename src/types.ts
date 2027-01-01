@@ -220,6 +220,7 @@ export type WorkerRequest =
 
 export interface ImportWorkerResult {
   concessions: ConcessionRow[];
+  concessionStatsRows: ConcessionRow[];
   outbounds: OutboundRow[];
   outboundHeaders: string[];
   concessionStats: ConcessionImportStats | null;
