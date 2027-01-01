@@ -100,11 +100,12 @@ export function processDailyData(
     }
 
     const normOrder = orderId.toLowerCase();
-    if (seenOrders.has(normOrder)) {
+    const dedupKey = config.dedupMode === 'order-asin' ? `${normOrder}|${asin}` : normOrder;
+    if (seenOrders.has(dedupKey)) {
       dedupedOrders++;
       continue;
     }
-    seenOrders.add(normOrder);
+    seenOrders.add(dedupKey);
     uniqueConcessions.push(c);
   }
 
@@ -121,6 +122,7 @@ export function processDailyData(
   const records: CombinedRecord[] = [];
   let matchedOutbound = 0;
   let missingOutbound = 0;
+  let asinMismatchCount = 0;
 
   for (let i = 0; i < uniqueConcessions.length; i++) {
     const c = uniqueConcessions[i];
@@ -155,8 +157,13 @@ export function processDailyData(
     }
 
     const matched = best !== null;
-    if (matched) matchedOutbound++;
-    else missingOutbound++;
+    const asinMismatch = matched && bestScore < 2;
+    if (matched) {
+      matchedOutbound++;
+      if (asinMismatch) asinMismatchCount++;
+    } else {
+      missingOutbound++;
+    }
 
     const pickTimeRaw = best && best.timestamp.length >= 19 ? best.timestamp.slice(11, 19) : '';
     const hasPickTime = /^\d{2}:\d{2}:\d{2}$/.test(pickTimeRaw);
@@ -181,6 +188,7 @@ export function processDailyData(
         concessionReason: c.concessionReason,
         picker: resolvedPicker,
         matched,
+        asinMismatch,
         shipIso: c.shipIso,
         daySortTs,
         pickSec,
@@ -197,6 +205,7 @@ export function processDailyData(
         quantity: resolvedQuantity,
         matched,
         matchScore: matched ? bestScore : 0,
+        asinMismatch,
         shipIso: c.shipIso,
         daySortTs,
         pickSec,
@@ -237,6 +246,7 @@ export function processDailyData(
       totalUniqueOrders: records.length,
       matchedOutbound,
       missingOutbound,
+      asinMismatchCount,
       skippedMissingKey,
       filteredOutDays,
       filteredOutReasons,

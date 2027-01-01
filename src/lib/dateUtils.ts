@@ -162,12 +162,39 @@ function to24Hour(hour: number, meridiem?: string): number {
   return hour;
 }
 
+export type DateOrder = 'MDY' | 'DMY';
+
+/**
+ * Inspects sample date values in a column to auto-detect DD/MM/YYYY vs MM/DD/YYYY.
+ * Returns 'DMY' if any first component exceeds 12, 'MDY' if any second exceeds 12,
+ * and falls back to 'MDY' when all slash dates are ambiguous (<= 12).
+ */
+export function detectDateOrder(values: unknown[]): DateOrder {
+  let dmyVotes = 0;
+  let mdyVotes = 0;
+  const limit = Math.min(values.length, 500);
+  for (let i = 0; i < limit; i++) {
+    const v = values[i];
+    if (typeof v !== 'string') continue;
+    const raw = v.trim();
+    if (!raw) continue;
+    const m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})(?:[,\s].*)?$/.exec(raw);
+    if (!m) continue;
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a > 12 && b >= 1 && b <= 12) dmyVotes++;
+    else if (b > 12 && a >= 1 && a <= 12) mdyVotes++;
+  }
+  if (dmyVotes > mdyVotes) return 'DMY';
+  return 'MDY';
+}
+
 /**
  * Parses a Concession date cell into ISO "YYYY-MM-DD" using Africa/Cairo timezone
  * for Date objects and tz-aware ISO strings, and UTC epoch for Excel serial numbers.
- * Supports: Excel serials, Date objects, YYYY-MM-DD, MM/DD/YYYY, "MMM dd, yyyy".
+ * Supports: Excel serials, Date objects, YYYY-MM-DD, MM/DD/YYYY or DD/MM/YYYY, "MMM dd, yyyy".
  */
-export function parseConcessionIsoDate(value: unknown): string | null {
+export function parseConcessionIsoDate(value: unknown, dateOrder: DateOrder = 'MDY'): string | null {
   if (value === null || value === undefined || value === '') return null;
 
   if (typeof value === 'number') {
@@ -206,13 +233,22 @@ export function parseConcessionIsoDate(value: unknown): string | null {
     if (isValidYMD(y, mo, d)) return partsToIsoDate({ year: y, month: mo, day: d });
   }
 
-  // MM/DD/YYYY (or M/D/YY, optionally followed by time)
-  const usMatch = /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})(?:\s+.*)?$/.exec(raw);
-  if (usMatch) {
-    const mo = Number(usMatch[1]);
-    const d = Number(usMatch[2]);
-    const y = expandTwoDigitYear(Number(usMatch[3]));
+  // MM/DD/YYYY or DD/MM/YYYY (or 2-digit year, optionally followed by time)
+  const slashMatch = /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})(?:[,\s]+.*)?$/.exec(raw);
+  if (slashMatch) {
+    const p1 = Number(slashMatch[1]);
+    const p2 = Number(slashMatch[2]);
+    const y = expandTwoDigitYear(Number(slashMatch[3]));
+    const mo = dateOrder === 'DMY' ? p2 : p1;
+    const d = dateOrder === 'DMY' ? p1 : p2;
     if (isValidYMD(y, mo, d)) return partsToIsoDate({ year: y, month: mo, day: d });
+    // Safe fallback if one component is unambiguously > 12
+    if (dateOrder === 'MDY' && p1 > 12 && isValidYMD(y, p2, p1)) {
+      return partsToIsoDate({ year: y, month: p2, day: p1 });
+    }
+    if (dateOrder === 'DMY' && p2 > 12 && isValidYMD(y, p1, p2)) {
+      return partsToIsoDate({ year: y, month: p1, day: p2 });
+    }
   }
 
   // "MMM dd, yyyy" or "dd MMM yyyy"
@@ -240,9 +276,9 @@ export function parseConcessionIsoDate(value: unknown): string | null {
 
 /**
  * Normalizes an Outbound timestamp cell to literal "YYYY-MM-DD HH:MM:SS".
- * Handles Excel serials, Date objects in Africa/Cairo, MM/DD/YYYY AM/PM -> 24h, and ISO strings.
+ * Handles Excel serials, Date objects in Africa/Cairo, MM/DD/YYYY or DD/MM/YYYY AM/PM -> 24h, and ISO strings.
  */
-export function parseOutboundTimestamp(value: unknown): string | null {
+export function parseOutboundTimestamp(value: unknown, dateOrder: DateOrder = 'MDY'): string | null {
   if (value === null || value === undefined || value === '') return null;
 
   if (typeof value === 'number') {
@@ -288,23 +324,31 @@ export function parseOutboundTimestamp(value: unknown): string | null {
     }
   }
 
-  // MM/DD/YYYY[,] [HH:MM[:SS] [AM|PM]] (matches "12/27/2026, 1:39:45 AM")
-  const usMatch =
+  // MM/DD/YYYY or DD/MM/YYYY[,] [HH:MM[:SS] [AM|PM]] (matches "12/27/2026, 1:39:45 AM")
+  const slashMatch =
     /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4}),?(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i.exec(
       raw,
     );
-  if (usMatch) {
-    const mo = Number(usMatch[1]);
-    const d = Number(usMatch[2]);
-    const y = expandTwoDigitYear(Number(usMatch[3]));
-    const rawH = usMatch[4] !== undefined ? Number(usMatch[4]) : 0;
-    const mm = usMatch[5] !== undefined ? Number(usMatch[5]) : 0;
-    const ss = usMatch[6] !== undefined ? Number(usMatch[6]) : 0;
-    const meridiem = usMatch[7];
+  if (slashMatch) {
+    const p1 = Number(slashMatch[1]);
+    const p2 = Number(slashMatch[2]);
+    const y = expandTwoDigitYear(Number(slashMatch[3]));
+    const rawH = slashMatch[4] !== undefined ? Number(slashMatch[4]) : 0;
+    const mm = slashMatch[5] !== undefined ? Number(slashMatch[5]) : 0;
+    const ss = slashMatch[6] !== undefined ? Number(slashMatch[6]) : 0;
+    const meridiem = slashMatch[7];
     if (meridiem && (rawH < 1 || rawH > 12)) return null;
     const hh = to24Hour(rawH, meridiem);
+    const mo = dateOrder === 'DMY' ? p2 : p1;
+    const d = dateOrder === 'DMY' ? p1 : p2;
     if (isValidYMD(y, mo, d) && hh >= 0 && hh <= 23 && mm <= 59 && ss <= 59) {
       return partsToLiteralTimestamp({ year: y, month: mo, day: d, hour: hh, minute: mm, second: ss });
+    }
+    if (dateOrder === 'MDY' && p1 > 12 && isValidYMD(y, p2, p1) && hh >= 0 && hh <= 23 && mm <= 59 && ss <= 59) {
+      return partsToLiteralTimestamp({ year: y, month: p2, day: p1, hour: hh, minute: mm, second: ss });
+    }
+    if (dateOrder === 'DMY' && p2 > 12 && isValidYMD(y, p1, p2) && hh >= 0 && hh <= 23 && mm <= 59 && ss <= 59) {
+      return partsToLiteralTimestamp({ year: y, month: p1, day: p2, hour: hh, minute: mm, second: ss });
     }
   }
 

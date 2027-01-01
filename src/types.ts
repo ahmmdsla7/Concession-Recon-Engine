@@ -17,6 +17,8 @@ export interface BranchConfig {
   selectedDays: string[];
   /** Include header row when copying TSV. */
   copyWithHeaders: boolean;
+  /** Deduplication rule for Recon output: 'order' (Code.gs default) or 'order-asin'. */
+  dedupMode?: 'order' | 'order-asin';
   /** Internal schema marker so legacy placeholder reason lists migrate to Code.gs exact list. */
   reasonsSchemaVersion?: number;
   /** Internal marker so saved configs migrate copyWithHeaders default to false once. */
@@ -63,7 +65,10 @@ export interface ConcessionImportStats {
   kept: number;
   skippedWh: number;
   skippedOld: number;
+  skippedInvalidDate?: number;
   skippedDup: number;
+  missingWarehouseCol?: boolean;
+  detectedDateOrder?: 'MDY' | 'DMY';
 }
 
 export interface OutboundImportStats {
@@ -71,6 +76,8 @@ export interface OutboundImportStats {
   skippedWh: number;
   skippedProc: number;
   skippedDup: number;
+  missingWarehouseCol?: boolean;
+  detectedDateOrder?: 'MDY' | 'DMY';
 }
 
 export interface ImportLogEntry {
@@ -103,6 +110,7 @@ export interface ReadyValidationRow {
   picker: string;
   /** Internal metadata for filtering/sorting (not exported in TSV/CSV/XLSX). */
   matched: boolean;
+  asinMismatch?: boolean;
   shipIso: string;
   daySortTs: number;
   pickSec: number;
@@ -121,6 +129,7 @@ export interface ReadyBuilderRow {
   /** Internal metadata for filtering/sorting (not exported in TSV/CSV/XLSX). */
   matched: boolean;
   matchScore: number;
+  asinMismatch?: boolean;
   shipIso: string;
   daySortTs: number;
   pickSec: number;
@@ -130,6 +139,7 @@ export interface ReconSummary {
   totalUniqueOrders: number;
   matchedOutbound: number;
   missingOutbound: number;
+  asinMismatchCount?: number;
   skippedMissingKey: number;
   filteredOutDays: number;
   filteredOutReasons: number;
@@ -157,7 +167,20 @@ export interface StatsLedgerEntry {
   concessionReason: string;
   picker: string;
   isSample?: boolean;
+  batchId?: string;
   firstSeenAt: string;
+}
+
+export interface UploadBatchLog {
+  batchId: string;
+  fileName: string;
+  branchCode: string;
+  addedCount: number;
+  duplicateCount: number;
+  enrichedCount: number;
+  dateConflictCount: number;
+  uploadedAt: string;
+  status: 'active' | 'undone';
 }
 
 export interface BranchStatsStore {
@@ -165,6 +188,7 @@ export interface BranchStatsStore {
   duplicatesSkipped: number;
   updatedAt: string;
   seededVersion?: number;
+  uploadLogs?: UploadBatchLog[];
 }
 
 export interface BranchState {
@@ -229,6 +253,7 @@ export interface ImportWorkerResult {
   concessionFiles: string[];
   outboundFiles: string[];
   warnings: string[];
+  fileDetections?: { name: string; kind: FileKind; method: 'headers' | 'filename' }[];
 }
 
 export type WorkerResponse =

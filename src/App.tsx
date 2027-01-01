@@ -1,3 +1,4 @@
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AlertCircle,
   CheckCircle2,
@@ -13,7 +14,7 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { Header, type AppView } from './components/Header';
 import { ResultsStep } from './components/ResultsStep';
 import { SettingsModal } from './components/SettingsModal';
-import { StatsView } from './components/StatsView';
+import { StatsView, type CloudAuthInfo } from './components/StatsView';
 import {
   ALL_REASONS,
   createDefaultConfig,
@@ -23,9 +24,16 @@ import {
   normalizeBranchCode,
 } from './constants';
 import { useI18n } from './i18n';
+import { clearCloudBranchStats, syncBranchStatsWithCloud } from './lib/cloudStats';
+import { auth, signInWithGoogle, signOutGoogle, testConnection } from './lib/firebase';
 import { detectUnknownReasons, extractLatestDays } from './lib/parsers';
 import { createSampleFilePayloads, downloadSampleFixtures } from './lib/sampleData';
-import { createEmptyBranchStats, mergeIntoStatsLedger } from './lib/stats';
+import {
+  createEmptyBranchStats,
+  mergeIntoStatsLedger,
+  parseStatsHistoryFile,
+  undoBatchFromStatsLedger,
+} from './lib/stats';
 import {
   clearAllWorkingData,
   clearBranchAll,
@@ -45,6 +53,7 @@ import type {
   BranchConfig,
   BranchSnapshot,
   BranchState,
+  BranchStatsStore,
   FilePayload,
   ImportLogEntry,
 } from './types';
@@ -88,13 +97,25 @@ export function App() {
   const [confirmClearStatsOpen, setConfirmClearStatsOpen] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const clearRef = useRef<HTMLDivElement>(null);
+  const lastAutoSyncedKeyRef = useRef<string>('');
 
   const showToast = useCallback((kind: 'success' | 'error', text: string) => {
     setToast({ kind, text });
   }, []);
+
+  const cloudUserInfo: CloudAuthInfo | null = useMemo(() => {
+    if (!firebaseUser) return null;
+    return {
+      uid: firebaseUser.uid,
+      label: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Account',
+    };
+  }, [firebaseUser]);
 
   useEffect(() => {
     if (!toast) return;
@@ -144,10 +165,71 @@ export function App() {
       }
     }
     init();
+    void testConnection();
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+    });
     return () => {
       cancelled = true;
+      unsubAuth();
     };
   }, [showToast, t]);
+
+  const runCloudSync = useCallback(
+    async (
+      branchCode: string,
+      storeToSync: BranchStatsStore,
+      options?: { silent?: boolean },
+    ) => {
+      if (!firebaseUser || !firebaseUser.emailVerified) return;
+      const label =
+        firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Operator';
+      setCloudSyncing(true);
+      try {
+        const res = await syncBranchStatsWithCloud(
+          firebaseUser.uid,
+          label,
+          branchCode,
+          storeToSync,
+        );
+        await saveBranchStats(branchCode, res.store);
+        setBranchState((prev) =>
+          prev.branch === branchCode ? { ...prev, statsStore: res.store } : prev,
+        );
+        if (!options?.silent) {
+          showToast(
+            'success',
+            t(
+              `Synced ${branchCode}: ${res.totalCloudLines.toLocaleString()} lines (+${res.addedFromCloud} pulled, +${res.pushedToCloud} pushed)`,
+              `تمت مزامنة ${branchCode}: ${res.totalCloudLines.toLocaleString()} سطر (+${res.addedFromCloud} سُحب، +${res.pushedToCloud} رُفع)`,
+            ),
+          );
+        }
+      } catch (err) {
+        if (!options?.silent) {
+          showToast(
+            'error',
+            err instanceof Error
+              ? err.message
+              : t('Cloud sync failed.', 'فشلت المزامنة السحابية.'),
+          );
+        }
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [firebaseUser, showToast, t],
+  );
+
+  // Auto-sync once per (user, branch) after hydration + auth are ready
+  useEffect(() => {
+    if (hydrating || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    const syncKey = `${firebaseUser.uid}|${branchState.branch}`;
+    if (lastAutoSyncedKeyRef.current === syncKey) return;
+    lastAutoSyncedKeyRef.current = syncKey;
+    void runCloudSync(branchState.branch, branchState.statsStore, { silent: true });
+  }, [authReady, branchState.branch, branchState.statsStore, firebaseUser, hydrating, runCloudSync]);
 
   const availableDays = useMemo(
     () =>
@@ -288,6 +370,8 @@ export function App() {
         let nextOutbound = branchState.rawOutbound;
         let nextStats = branchState.statsStore;
         let statsAdded = 0;
+        let statsDup = 0;
+        let statsEnriched = 0;
 
         if (res.concessionStats) {
           const entry: ImportLogEntry = {
@@ -306,11 +390,20 @@ export function App() {
             branchState.statsStore,
             res.concessionStatsRows,
             branchState.branch,
-            { isSample: autoRun },
+            {
+              isSample: autoRun,
+              fileName: res.concessionFiles.join(', '),
+              recordLog: !autoRun,
+            },
           );
           nextStats = merged.store;
           statsAdded = merged.added;
+          statsDup = merged.skippedDup;
+          statsEnriched = merged.enriched;
           await saveBranchStats(branchState.branch, nextStats);
+          if (!autoRun && firebaseUser && firebaseUser.emailVerified) {
+            void runCloudSync(branchState.branch, nextStats, { silent: true });
+          }
         }
 
         if (res.outboundStats) {
@@ -372,9 +465,13 @@ export function App() {
           }));
           const parts: string[] = [];
           if (res.concessionStats) {
+            const statBits: string[] = [];
+            if (statsAdded > 0) statBits.push(`+${statsAdded}`);
+            if (statsDup > 0) statBits.push(`${statsDup} dup`);
+            if (statsEnriched > 0) statBits.push(`${statsEnriched} enriched`);
             parts.push(
-              statsAdded > 0
-                ? `Concession +${res.concessionStats.kept} (Stats +${statsAdded})`
+              statBits.length > 0
+                ? `Concession +${res.concessionStats.kept} (Stats: ${statBits.join(', ')})`
                 : `Concession +${res.concessionStats.kept}`,
             );
           }
@@ -393,7 +490,7 @@ export function App() {
         setProgress(null);
       }
     },
-    [branchState, showToast, t],
+    [branchState, firebaseUser, runCloudSync, showToast, t],
   );
 
   const handleLoadSample = useCallback(() => {
@@ -528,18 +625,24 @@ export function App() {
     const branch = branchState.branch;
     try {
       const empty = await clearBranchStats(branch);
+      if (firebaseUser && firebaseUser.emailVerified) {
+        await clearCloudBranchStats(firebaseUser.uid, branch);
+      }
       setBranchState((prev) => ({ ...prev, statsStore: empty }));
       showToast('success', t(`Cleared stats for ${branch}.`, `تم مسح إحصائيات ${branch}.`));
     } catch {
       showToast('error', t('Failed to clear stats.', 'تعذر مسح الإحصائيات.'));
     }
-  }, [branchState.branch, showToast, t]);
+  }, [branchState.branch, firebaseUser, showToast, t]);
 
   const handleRestoreQca4Archive = useCallback(async () => {
     if (branchState.branch !== 'QCA4') return;
     try {
       const next = await restoreQca4StatsSeed(branchState.statsStore);
       setBranchState((prev) => ({ ...prev, statsStore: next }));
+      if (firebaseUser && firebaseUser.emailVerified) {
+        void runCloudSync('QCA4', next, { silent: true });
+      }
       showToast(
         'success',
         t(
@@ -550,7 +653,97 @@ export function App() {
     } catch {
       showToast('error', t('Failed to restore archive.', 'تعذر استعادة الأرشيف.'));
     }
-  }, [branchState.branch, branchState.statsStore, showToast, t]);
+  }, [branchState.branch, branchState.statsStore, firebaseUser, runCloudSync, showToast, t]);
+
+  const handleSignIn = useCallback(async () => {
+    try {
+      lastAutoSyncedKeyRef.current = '';
+      await signInWithGoogle();
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : t('Sign-in failed.', 'تعذر تسجيل الدخول.'),
+      );
+    }
+  }, [showToast, t]);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      lastAutoSyncedKeyRef.current = '';
+      await signOutGoogle();
+      showToast('success', t('Signed out of cloud sync.', 'تم تسجيل الخروج من المزامنة.'));
+    } catch {
+      showToast('error', t('Sign-out failed.', 'تعذر تسجيل الخروج.'));
+    }
+  }, [showToast, t]);
+
+  const handleImportHistoryFile = useCallback(
+    async (file: File) => {
+      try {
+        const buffer = await file.arrayBuffer();
+        const parsed = parseStatsHistoryFile(buffer, file.name, branchState.branch);
+        if (parsed.rows.length === 0) {
+          showToast(
+            'error',
+            t('No valid rows found in file.', 'لا توجد صفوف صالحة في الملف.'),
+          );
+          return;
+        }
+        const merged = mergeIntoStatsLedger(
+          branchState.statsStore,
+          parsed.rows,
+          branchState.branch,
+          { isSample: false, fileName: file.name, recordLog: true },
+        );
+        await saveBranchStats(branchState.branch, merged.store);
+        setBranchState((prev) => ({ ...prev, statsStore: merged.store }));
+        if (firebaseUser && firebaseUser.emailVerified) {
+          void runCloudSync(branchState.branch, merged.store, { silent: true });
+        }
+        const invalidNote =
+          parsed.skippedInvalidDate > 0 ? ` · ${parsed.skippedInvalidDate} bad date` : '';
+        showToast(
+          'success',
+          t(
+            `Stats imported: +${merged.added} new · ${merged.skippedDup} dup${invalidNote}`,
+            `تم استيراد الإحصائيات: +${merged.added} جديد · ${merged.skippedDup} مكرر${invalidNote}`,
+          ),
+        );
+      } catch (err) {
+        showToast(
+          'error',
+          err instanceof Error
+            ? err.message
+            : t('Failed to import history file.', 'فشل استيراد ملف الإحصائيات.'),
+        );
+      }
+    },
+    [branchState.branch, branchState.statsStore, firebaseUser, runCloudSync, showToast, t],
+  );
+
+  const handleUndoBatch = useCallback(
+    async (batchId: string) => {
+      const { store, removedCount } = undoBatchFromStatsLedger(
+        branchState.statsStore,
+        batchId,
+      );
+      await saveBranchStats(branchState.branch, store);
+      setBranchState((prev) => ({ ...prev, statsStore: store }));
+      if (firebaseUser && firebaseUser.emailVerified) {
+        void runCloudSync(branchState.branch, store, { silent: true });
+      }
+      showToast(
+        'success',
+        t(
+          `Undid upload (${removedCount} lines removed).`,
+          `تم التراجع عن الرفعة (حذف ${removedCount} سطر).`,
+        ),
+      );
+    },
+    [branchState.branch, branchState.statsStore, firebaseUser, runCloudSync, showToast, t],
+  );
 
   const handleImportSnapshot = useCallback(
     async (snapshot: BranchSnapshot, target: 'active' | 'snapshot-branch') => {
@@ -669,6 +862,15 @@ export function App() {
             branch={branchState.branch}
             statsStore={branchState.statsStore}
             latestOutput={branchState.output}
+            cloudUser={cloudUserInfo}
+            cloudSyncing={cloudSyncing}
+            onSignIn={() => void handleSignIn()}
+            onSignOut={() => void handleSignOut()}
+            onSyncNow={() =>
+              void runCloudSync(branchState.branch, branchState.statsStore, { silent: false })
+            }
+            onImportHistoryFile={(file) => void handleImportHistoryFile(file)}
+            onUndoBatch={(batchId) => void handleUndoBatch(batchId)}
             onBack={() => setActiveView('workspace')}
             onRequestClearStats={() => setConfirmClearStatsOpen(true)}
             onRestoreArchive={branchState.branch === 'QCA4' ? () => void handleRestoreQca4Archive() : undefined}

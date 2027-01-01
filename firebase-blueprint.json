@@ -1,0 +1,201 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "User Workspace",
+      "description": "Root workspace metadata for a signed-in operator (no PII stored).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "displayLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional non-PII operator label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["ownerId", "createdAt", "updatedAt"]
+    },
+    "BranchLedger": {
+      "title": "Branch Ledger",
+      "description": "Parent metadata document for one fulfillment branch stats ledger.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "branchCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "totalLines": {
+          "type": "integer"
+        },
+        "duplicatesSkipped": {
+          "type": "integer"
+        },
+        "chunkCount": {
+          "type": "integer"
+        },
+        "seededVersion": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "branchCode", "totalLines", "duplicatesSkipped", "chunkCount", "createdAt", "updatedAt"]
+    },
+    "StatsChunk": {
+      "title": "Stats Chunk",
+      "description": "Bounded chunk (max 400 compact records) storing deduplicated concession lines for a branch and month.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "branchCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "monthKey": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$"
+        },
+        "chunkIndex": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "array",
+          "description": "Up to 400 unit-separator-delimited strings: shipIso|orderId|asin|product|picker|reason|batchId."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "branchCode", "monthKey", "chunkIndex", "entries", "createdAt", "updatedAt"]
+    },
+    "UploadLog": {
+      "title": "Upload Log",
+      "description": "Audit record for each imported Concession batch enabling one-click undo.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "branchCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "addedCount": {
+          "type": "integer"
+        },
+        "duplicateCount": {
+          "type": "integer"
+        },
+        "enrichedCount": {
+          "type": "integer"
+        },
+        "dateConflictCount": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "undone"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "branchCode",
+        "batchId",
+        "fileName",
+        "addedCount",
+        "duplicateCount",
+        "enrichedCount",
+        "dateConflictCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Root workspace metadata owned strictly by userId."
+    },
+    "/users/{userId}/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/BranchLedger" },
+      "description": "Branch ledger summary document owned strictly by userId."
+    },
+    "/users/{userId}/branches/{branchId}/statsChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/StatsChunk" },
+      "description": "Bounded month/index chunks containing deduplicated stats lines."
+    },
+    "/users/{userId}/branches/{branchId}/uploadLogs/{logId}": {
+      "schema": { "$ref": "#/entities/UploadLog" },
+      "description": "Batch upload audit logs supporting undo."
+    }
+  }
+}

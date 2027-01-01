@@ -1,20 +1,50 @@
-import { ArrowLeft, BarChart3, Calendar, Check, ChevronRight, Download, Trash2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  BarChart3,
+  Calendar,
+  Check,
+  ChevronRight,
+  Cloud,
+  CloudOff,
+  Download,
+  History,
+  LogOut,
+  RefreshCw,
+  Trash2,
+  Undo2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { formatDisplayDate } from '../lib/dateUtils';
 import { copyTextToClipboard } from '../lib/exporter';
 import {
   computeBranchStats,
+  detectDateConflicts,
   downloadBranchStatsCsv,
   extractAvailableMonths,
   type StatsRange,
+  type StatsReasonScope,
 } from '../lib/stats';
 import type { BranchStatsStore, ReconOutput, StatsLedgerEntry } from '../types';
+
+export interface CloudAuthInfo {
+  uid: string;
+  label: string;
+}
 
 interface StatsViewProps {
   branch: string;
   statsStore: BranchStatsStore;
   latestOutput: ReconOutput | null;
+  cloudUser: CloudAuthInfo | null;
+  cloudSyncing: boolean;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onSyncNow: () => void;
+  onImportHistoryFile: (file: File) => void;
+  onUndoBatch: (batchId: string) => void;
   onBack: () => void;
   onRequestClearStats: () => void;
   onRestoreArchive?: () => void;
@@ -29,21 +59,46 @@ export function StatsView({
   branch,
   statsStore,
   latestOutput,
+  cloudUser,
+  cloudSyncing,
+  onSignIn,
+  onSignOut,
+  onSyncNow,
+  onImportHistoryFile,
+  onUndoBatch,
   onBack,
   onRequestClearStats,
   onRestoreArchive,
 }: StatsViewProps) {
   const { lang, t } = useI18n();
   const [range, setRange] = useState<StatsRange>('all');
+  const [reasonScope, setReasonScope] = useState<StatsReasonScope>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [drilldown, setDrilldown] = useState<DrilldownFilter | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showAllPickers, setShowAllPickers] = useState(false);
   const trendScrollRef = useRef<HTMLDivElement>(null);
+  const importCsvRef = useRef<HTMLInputElement>(null);
 
   const availableMonths = useMemo(
     () => extractAvailableMonths(statsStore.entries, lang),
     [statsStore.entries, lang],
+  );
+
+  const hasAnyRealReasonsInStore = useMemo(
+    () => statsStore.entries.some((e) => e.concessionReason.trim() !== ''),
+    [statsStore.entries],
+  );
+
+  const dateConflicts = useMemo(
+    () => detectDateConflicts(statsStore.entries),
+    [statsStore.entries],
+  );
+
+  const uploadLogs = useMemo(
+    () => statsStore.uploadLogs ?? [],
+    [statsStore.uploadLogs],
   );
 
   // Reset selected month if it no longer exists (e.g. after switching branches or clearing stats)
@@ -58,15 +113,25 @@ export function StatsView({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setDrilldown(null);
+      if (e.key === 'Escape') {
+        setDrilldown(null);
+        setHistoryOpen(false);
+      }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const summary = useMemo(
-    () => computeBranchStats(statsStore.entries, range, latestOutput, selectedMonth || null),
-    [statsStore.entries, range, latestOutput, selectedMonth],
+    () =>
+      computeBranchStats(
+        statsStore.entries,
+        range,
+        latestOutput,
+        selectedMonth || null,
+        hasAnyRealReasonsInStore ? reasonScope : 'all',
+      ),
+    [statsStore.entries, range, latestOutput, selectedMonth, reasonScope, hasAnyRealReasonsInStore],
   );
 
   const drilldownRows = useMemo((): StatsLedgerEntry[] => {
@@ -141,124 +206,251 @@ export function StatsView({
   return (
     <div className="space-y-4">
       {/* Header Control Bar */}
-      <div className="card-surface rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className="h-8 px-2.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" aria-hidden="true" />
-            <span>{t('Back', 'رجوع')}</span>
-          </button>
-          <div className="min-w-0">
-            <div className="flex items-baseline gap-2 flex-wrap">
-              <h2 className="text-[16px] font-semibold text-[#0F1111] tracking-tight">
-                {t('Branch Stats', 'إحصائيات الفرع')}
-              </h2>
-              <span className="font-mono text-sm font-medium text-[#565959]" dir="ltr">
-                {branch}
-              </span>
-              <span className="text-xs text-[#7B8289]">· {activePeriodDisplay}</span>
+      <div className="card-surface rounded-lg overflow-hidden">
+        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="h-8 px-2.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" aria-hidden="true" />
+              <span>{t('Back', 'رجوع')}</span>
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <h2 className="text-[16px] font-semibold text-[#0F1111] tracking-tight">
+                  {t('Branch Stats', 'إحصائيات الفرع')}
+                </h2>
+                <span className="font-mono text-sm font-medium text-[#565959]" dir="ltr">
+                  {branch}
+                </span>
+                <span className="text-xs text-[#7B8289]">· {activePeriodDisplay}</span>
+              </div>
+              {summary.hasSampleOnly && (
+                <p className="text-[11px] text-[#7A4F01]">
+                  {t(
+                    'Sample preview only — uploading real Concession files replaces this automatically.',
+                    'بيانات تجريبية — رفع ملفات Concession حقيقية يستبدلها تلقائياً.',
+                  )}
+                </p>
+              )}
             </div>
-            {summary.hasSampleOnly && (
-              <p className="text-[11px] text-[#7A4F01]">
-                {t(
-                  'Sample preview only — uploading real Concession files replaces this automatically.',
-                  'بيانات تجريبية — رفع ملفات Concession حقيقية يستبدلها تلقائياً.',
-                )}
-              </p>
+          </div>
+
+          {/* Right Filters: Quick Ranges + Month Selector + Actions */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div
+              className="inline-flex rounded-md border border-[#D7DDE2] bg-[#F3F5F7] p-0.5"
+              role="tablist"
+              aria-label={t('Date range', 'النطاق الزمني')}
+            >
+              {quickRanges.map((opt) => {
+                const active = range === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      setRange(opt.id);
+                      setSelectedMonth('');
+                    }}
+                    className={`h-7 px-3 text-xs rounded-sm transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D7DDE2]'
+                        : 'text-[#565959] hover:text-[#0F1111] border border-transparent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {availableMonths.length > 0 && (
+              <div className="relative flex items-center">
+                <Calendar
+                  className="w-3.5 h-3.5 text-[#565959] absolute start-2.5 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <select
+                  value={range === 'month' ? selectedMonth : ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (!val) {
+                      setSelectedMonth('');
+                      setRange('all');
+                    } else {
+                      setSelectedMonth(val);
+                      setRange('month');
+                    }
+                  }}
+                  aria-label={t('Filter by month', 'اختر شهراً')}
+                  className={`h-8 ps-8 pe-7 text-xs rounded-md border transition-colors focus:outline-none focus:border-[#E47911] ${
+                    range === 'month'
+                      ? 'bg-[#FFF4E0] border-[#FF9900] text-[#0F1111] font-semibold'
+                      : 'bg-white border-[#D7DDE2] hover:border-[#B5BEC6] text-[#0F1111]'
+                  }`}
+                >
+                  <option value="">{t('Select month...', 'اختر شهراً...')}</option>
+                  {availableMonths.map((m) => (
+                    <option key={m.key} value={m.key}>
+                      {m.label} ({m.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={summary.totalLines === 0}
+              onClick={() => downloadBranchStatsCsv(branch, activePeriodLabel, summary)}
+              className="h-8 px-3 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t('Export', 'تصدير')}</span>
+            </button>
+
+            {statsStore.entries.length > 0 && (
+              <button
+                type="button"
+                onClick={onRequestClearStats}
+                aria-label={t('Clear stats', 'مسح الإحصائيات')}
+                title={t('Clear stats', 'مسح الإحصائيات')}
+                className="h-8 w-8 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#FFF3F0] hover:border-[#F5C2C7] text-[#565959] hover:text-[#B12704] inline-flex items-center justify-center transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
             )}
           </div>
         </div>
 
-        {/* Right Filters: Quick Ranges + Month Selector + Actions */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div
-            className="inline-flex rounded-md border border-[#D7DDE2] bg-[#F3F5F7] p-0.5"
-            role="tablist"
-            aria-label={t('Date range', 'النطاق الزمني')}
-          >
-            {quickRanges.map((opt) => {
-              const active = range === opt.id;
-              return (
+        {/* Secondary Tools Strip: Cloud Sync + Reason Scope + History + Import CSV */}
+        <div className="px-4 py-2 bg-[#F9FAFB] border-t border-[#EAEDED] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {cloudUser ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 text-[#067D62] font-medium">
+                  <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t('Cloud sync on', 'المزامنة السحابية مفعّلة')}</span>
+                </span>
+                <span className="text-[#7B8289] hidden sm:inline">· {cloudUser.label}</span>
                 <button
-                  key={opt.id}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => {
-                    setRange(opt.id);
-                    setSelectedMonth('');
-                  }}
-                  className={`h-7 px-3 text-xs rounded-sm transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D7DDE2]'
-                      : 'text-[#565959] hover:text-[#0F1111] border border-transparent'
-                  }`}
+                  disabled={cloudSyncing}
+                  onClick={onSyncNow}
+                  className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#F3F5F7] text-[#0F1111] font-medium inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-50"
                 >
-                  {opt.label}
+                  <RefreshCw
+                    className={`w-3 h-3 ${cloudSyncing ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{cloudSyncing ? t('Syncing...', 'جاري المزامنة...') : t('Sync', 'مزامنة')}</span>
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  title={t('Sign out', 'تسجيل الخروج')}
+                  className="h-7 px-2 rounded hover:bg-[#EEF1F3] text-[#565959] hover:text-[#0F1111] inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <LogOut className="w-3 h-3" aria-hidden="true" />
+                  <span className="hidden sm:inline">{t('Sign out', 'خروج')}</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5 text-[#565959]">
+                  <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t('Saved locally on this browser', 'محفوظ محلياً على هذا المتصفح')}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="h-7 px-2.5 rounded bg-[#232F3E] hover:bg-[#131921] text-white font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Cloud className="w-3 h-3 text-[#FF9900]" aria-hidden="true" />
+                  <span>{t('Sign in to sync', 'تسجيل الدخول للمزامنة')}</span>
+                </button>
+              </>
+            )}
+
+            {dateConflicts > 0 && (
+              <span
+                className="text-[11px] text-[#92400E] tabular-nums"
+                title={t(
+                  'Same Order ID + ASIN appeared with two different ship dates across uploads',
+                  'نفس الطلب والـ ASIN ظهرا بتاريخين مختلفين بين الملفات',
+                )}
+              >
+                · {dateConflicts} {t('date-shift pair(s)', 'طلب بتاريخ مختلف')}
+              </span>
+            )}
           </div>
 
-          {availableMonths.length > 0 && (
-            <div className="relative flex items-center">
-              <Calendar
-                className="w-3.5 h-3.5 text-[#565959] absolute start-2.5 pointer-events-none"
-                aria-hidden="true"
-              />
-              <select
-                value={range === 'month' ? selectedMonth : ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (!val) {
-                    setSelectedMonth('');
-                    setRange('all');
-                  } else {
-                    setSelectedMonth(val);
-                    setRange('month');
-                  }
-                }}
-                aria-label={t('Filter by month', 'اختر شهراً')}
-                className={`h-8 ps-8 pe-7 text-xs rounded-md border transition-colors focus:outline-none focus:border-[#E47911] ${
-                  range === 'month'
-                    ? 'bg-[#FFF4E0] border-[#FF9900] text-[#0F1111] font-semibold'
-                    : 'bg-white border-[#D7DDE2] hover:border-[#B5BEC6] text-[#0F1111]'
-                }`}
-              >
-                <option value="">{t('Select month...', 'اختر شهراً...')}</option>
-                {availableMonths.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label} ({m.count})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {hasAnyRealReasonsInStore && (
+              <div className="inline-flex rounded border border-[#D7DDE2] bg-white p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setReasonScope('all')}
+                  className={`h-6 px-2 text-[11px] rounded-sm whitespace-nowrap ${
+                    reasonScope === 'all'
+                      ? 'bg-[#232F3E] text-white font-medium'
+                      : 'text-[#565959] hover:text-[#0F1111]'
+                  }`}
+                >
+                  {t('All reasons', 'كل الأسباب')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReasonScope('core')}
+                  className={`h-6 px-2 text-[11px] rounded-sm whitespace-nowrap ${
+                    reasonScope === 'core'
+                      ? 'bg-[#232F3E] text-white font-medium'
+                      : 'text-[#565959] hover:text-[#0F1111]'
+                  }`}
+                >
+                  {t('Core 14', 'الأساسية 14')}
+                </button>
+              </div>
+            )}
 
-          <button
-            type="button"
-            disabled={summary.totalLines === 0}
-            onClick={() => downloadBranchStatsCsv(branch, activePeriodLabel, summary)}
-            className="h-8 px-3 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{t('Export', 'تصدير')}</span>
-          </button>
-
-          {statsStore.entries.length > 0 && (
+            <input
+              ref={importCsvRef}
+              type="file"
+              accept=".csv,.xlsx,.xls"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) onImportHistoryFile(file);
+              }}
+            />
             <button
               type="button"
-              onClick={onRequestClearStats}
-              aria-label={t('Clear stats', 'مسح الإحصائيات')}
-              title={t('Clear stats', 'مسح الإحصائيات')}
-              className="h-8 w-8 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#FFF3F0] hover:border-[#F5C2C7] text-[#565959] hover:text-[#B12704] inline-flex items-center justify-center transition-colors"
+              onClick={() => importCsvRef.current?.click()}
+              className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#F3F5F7] text-[#0F1111] font-medium inline-flex items-center gap-1 whitespace-nowrap"
             >
-              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <Upload className="w-3 h-3" aria-hidden="true" />
+              <span>{t('Import CSV', 'استيراد CSV')}</span>
             </button>
-          )}
+
+            {uploadLogs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#F3F5F7] text-[#0F1111] font-medium inline-flex items-center gap-1 whitespace-nowrap tabular-nums"
+              >
+                <History className="w-3 h-3" aria-hidden="true" />
+                <span>
+                  {t('History', 'السجل')} ({uploadLogs.length})
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -277,17 +469,27 @@ export function StatsView({
               'كل ملف Concession ترفعه (يومي أو أسبوعي أو شهري كامل) يُضاف هنا تلقائياً بدون أي تكرار.',
             )}
           </p>
-          {branch === 'QCA4' && onRestoreArchive && (
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
-              onClick={onRestoreArchive}
-              className="mt-4 h-8 px-3.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+              onClick={() => importCsvRef.current?.click()}
+              className="h-8 px-3.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
             >
-              <span>
-                {t('Restore QCA4 archive (May–Dec 2026)', 'استعادة أرشيف QCA4 (مايو–ديسمبر 2026)')}
-              </span>
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t('Import history CSV', 'استيراد أرشيف CSV')}</span>
             </button>
-          )}
+            {branch === 'QCA4' && onRestoreArchive && (
+              <button
+                type="button"
+                onClick={onRestoreArchive}
+                className="h-8 px-3.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+              >
+                <span>
+                  {t('Restore QCA4 archive (May–Dec 2026)', 'استعادة أرشيف QCA4 (مايو–ديسمبر 2026)')}
+                </span>
+              </button>
+            )}
+          </div>
         </section>
       ) : (
         <>
@@ -784,6 +986,80 @@ export function StatsView({
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upload History & Undo Modal */}
+      {historyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setHistoryOpen(false);
+          }}
+        >
+          <div className="w-full max-w-2xl bg-white border border-[#D7DDE2] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
+            <div className="px-5 py-3.5 bg-[#F7F8FA] border-b border-[#D7DDE2] flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="text-[15px] font-semibold text-[#0F1111]">
+                  {t('Upload history', 'سجل الرفعات')} · {branch}
+                </h3>
+                <p className="text-xs text-[#565959]">
+                  {t(
+                    'Undo any mistaken upload to remove the lines it added.',
+                    'يمكنك التراجع عن أي رفعة خاطئة لحذف السطور التي أضافتها.',
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                aria-label={t('Close', 'إغلاق')}
+                className="p-1 text-[#565959] hover:text-[#0F1111] rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-auto flex-1 divide-y divide-[#EFF2F4]">
+              {uploadLogs.map((log) => (
+                <div
+                  key={log.batchId}
+                  className={`px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
+                    log.status === 'undone' ? 'opacity-60 bg-[#FAFAFB]' : ''
+                  }`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-medium text-[#0F1111] truncate" title={log.fileName}>
+                      {log.fileName}
+                    </div>
+                    <div className="text-[11px] text-[#565959] tabular-nums">
+                      +{log.addedCount} {t('added', 'جديد')} · {log.duplicateCount}{' '}
+                      {t('dup', 'مكرر')}
+                      {log.enrichedCount > 0 ? ` · ${log.enrichedCount} ${t('enriched', 'مُكمّل')}` : ''}
+                      {log.dateConflictCount > 0
+                        ? ` · ${log.dateConflictCount} ${t('date shift', 'تاريخ مختلف')}`
+                        : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {log.status === 'undone' ? (
+                      <span className="text-[11px] text-[#7B8289]">{t('Undone', 'تم التراجع')}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onUndoBatch(log.batchId)}
+                        className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#FFF3F0] hover:border-[#F5C2C7] text-[#B12704] font-medium inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <Undo2 className="w-3 h-3" aria-hidden="true" />
+                        <span>{t('Undo', 'تراجع')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

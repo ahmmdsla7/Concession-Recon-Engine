@@ -152,6 +152,7 @@ export function createDefaultConfig(): BranchConfig {
     selectedDaysMode: 'ALL',
     selectedDays: [],
     copyWithHeaders: false,
+    dedupMode: 'order',
     reasonsSchemaVersion: REASONS_SCHEMA_VERSION,
     copyHeadersDefaultVersion: COPY_HEADERS_DEFAULT_VERSION,
   };

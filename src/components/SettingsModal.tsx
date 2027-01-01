@@ -434,6 +434,31 @@ export function SettingsModal({
                     className="w-4 h-4 accent-[#FF9900]"
                   />
                 </label>
+
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-xs sm:text-sm font-medium text-[#0F1111]">
+                      {t('Keep multi-ASIN items per order', 'الاحتفاظ بأكثر من منتج لنفس الطلب')}
+                    </div>
+                    <div className="text-[11px] text-[#565959]">
+                      {t(
+                        'Matches Stats counts when one order has multiple conceded ASINs',
+                        'يطابق أعداد الإحصائيات عند وجود أكثر من ASIN في نفس الطلب',
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={config.dedupMode === 'order-asin'}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        ...config,
+                        dedupMode: e.target.checked ? 'order-asin' : 'order',
+                      })
+                    }
+                    className="w-4 h-4 accent-[#FF9900]"
+                  />
+                </label>
               </div>
 
               <div className="border-t border-[#EAEDED] pt-4 flex items-center justify-between">

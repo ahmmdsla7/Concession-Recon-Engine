@@ -128,6 +128,7 @@ export function ResultsStep({
   const [activeTab, setActiveTab] = useState<OutputTab>('builder');
   const [query, setQuery] = useState('');
   const [pickerFilter, setPickerFilter] = useState('ALL');
+  const [mismatchOnly, setMismatchOnly] = useState(false);
   const [sort, setSort] = useState<SortState>(null);
   const [page, setPage] = useState(1);
   const [copiedCount, setCopiedCount] = useState<number | null>(null);
@@ -137,7 +138,7 @@ export function ResultsStep({
 
   useEffect(() => {
     setPage(1);
-  }, [activeTab, query, pickerFilter, missingOnly, output, sort]);
+  }, [activeTab, query, pickerFilter, missingOnly, mismatchOnly, output, sort]);
 
   useEffect(() => {
     setSort(null);
@@ -145,6 +146,7 @@ export function ResultsStep({
 
   useEffect(() => {
     setPickerFilter('ALL');
+    setMismatchOnly(false);
   }, [output]);
 
   useEffect(() => {
@@ -179,6 +181,7 @@ export function ResultsStep({
     const q = query.trim().toLowerCase();
     const list = output.validation.filter((row) => {
       if (missingOnly && row.matched) return false;
+      if (mismatchOnly && !row.asinMismatch) return false;
       if (pickerFilter !== 'ALL' && row.picker.trim() !== pickerFilter) return false;
       if (!q) return true;
       return (
@@ -194,13 +197,14 @@ export function ResultsStep({
     return [...list].sort(
       (a, b) => compareValues(getValidationSortVal(a, sort.key), getValidationSortVal(b, sort.key)) * mul,
     );
-  }, [output, query, pickerFilter, missingOnly, sort]);
+  }, [output, query, pickerFilter, missingOnly, mismatchOnly, sort]);
 
   const filteredBuilder = useMemo(() => {
     if (!output) return [];
     const q = query.trim().toLowerCase();
     const list = output.builder.filter((row) => {
       if (missingOnly && row.matched) return false;
+      if (mismatchOnly && !row.asinMismatch) return false;
       if (pickerFilter !== 'ALL' && row.picker.trim() !== pickerFilter) return false;
       if (!q) return true;
       return (
@@ -216,7 +220,7 @@ export function ResultsStep({
     return [...list].sort(
       (a, b) => compareValues(getBuilderSortVal(a, sort.key), getBuilderSortVal(b, sort.key)) * mul,
     );
-  }, [output, query, pickerFilter, missingOnly, sort]);
+  }, [output, query, pickerFilter, missingOnly, mismatchOnly, sort]);
 
   const activeCount =
     activeTab === 'validation' ? filteredValidation.length : filteredBuilder.length;
@@ -347,7 +351,9 @@ export function ResultsStep({
   }
 
   const { summary } = output;
-  const hasActiveFilters = query.trim() !== '' || pickerFilter !== 'ALL' || missingOnly;
+  const asinMismatchCount = summary.asinMismatchCount ?? 0;
+  const hasActiveFilters =
+    query.trim() !== '' || pickerFilter !== 'ALL' || missingOnly || mismatchOnly;
 
   return (
     <section className="card-surface rounded-lg overflow-hidden">
@@ -403,7 +409,10 @@ export function ResultsStep({
                 <span aria-hidden="true">·</span>
                 <button
                   type="button"
-                  onClick={() => onChangeMissingOnly(!missingOnly)}
+                  onClick={() => {
+                    onChangeMissingOnly(!missingOnly);
+                    if (!missingOnly) setMismatchOnly(false);
+                  }}
                   className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
                     missingOnly
                       ? 'bg-[#FFF3F0] text-[#B12704] font-semibold ring-1 ring-[#F5C2C7]'
@@ -413,6 +422,38 @@ export function ResultsStep({
                   <strong className="tabular-nums">{summary.missingOutbound}</strong>
                   <span>{t('missing', 'مفقود')}</span>
                 </button>
+              </>
+            )}
+            {asinMismatchCount > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMismatchOnly((v) => !v);
+                    if (!mismatchOnly) onChangeMissingOnly(false);
+                  }}
+                  title={t(
+                    'Matched Order ID only — ASIN differs from Outbound',
+                    'تطابق برقم الطلب فقط — الـ ASIN مختلف عن Outbound',
+                  )}
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
+                    mismatchOnly
+                      ? 'bg-[#FEF3C7] text-[#92400E] font-semibold ring-1 ring-[#FCD34D]'
+                      : 'text-[#92400E] hover:bg-[#FFFBEB]'
+                  }`}
+                >
+                  <strong className="tabular-nums">{asinMismatchCount}</strong>
+                  <span>{t('ASIN mismatch', 'اختلاف ASIN')}</span>
+                </button>
+              </>
+            )}
+            {summary.dedupedOrders > 0 && (
+              <>
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span className="hidden sm:inline text-[#7B8289] tabular-nums">
+                  {summary.dedupedOrders} {t('deduped', 'مكرر')}
+                </span>
               </>
             )}
           </div>
@@ -556,7 +597,11 @@ export function ResultsStep({
                   <tr
                     key={`${row.orderId}-${row.asin}`}
                     className={`transition-colors ${
-                      row.matched ? 'hover:bg-[#F7F9FB]' : 'bg-[#FFF5F3] hover:bg-[#FFECE8]'
+                      !row.matched
+                        ? 'bg-[#FFF5F3] hover:bg-[#FFECE8]'
+                        : row.asinMismatch
+                          ? 'bg-[#FFFBEB] hover:bg-[#FEF3C7]'
+                          : 'hover:bg-[#F7F9FB]'
                     }`}
                   >
                     <td className="px-3 py-2.5 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
@@ -623,6 +668,7 @@ export function ResultsStep({
                         onClick={() => {
                           setQuery('');
                           setPickerFilter('ALL');
+                          setMismatchOnly(false);
                           onChangeMissingOnly(false);
                         }}
                         className="text-[#007185] hover:underline font-medium ms-1"
@@ -648,7 +694,11 @@ export function ResultsStep({
                   <tr
                     key={`${row.orderId}-${row.asin}`}
                     className={`transition-colors ${
-                      row.matched ? 'hover:bg-[#F7F9FB]' : 'bg-[#FFF5F3] hover:bg-[#FFECE8]'
+                      !row.matched
+                        ? 'bg-[#FFF5F3] hover:bg-[#FFECE8]'
+                        : row.asinMismatch
+                          ? 'bg-[#FFFBEB] hover:bg-[#FEF3C7]'
+                          : 'hover:bg-[#F7F9FB]'
                     }`}
                   >
                     <td className="px-3 py-2.5 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
@@ -702,6 +752,7 @@ export function ResultsStep({
                         onClick={() => {
                           setQuery('');
                           setPickerFilter('ALL');
+                          setMismatchOnly(false);
                           onChangeMissingOnly(false);
                         }}
                         className="text-[#007185] hover:underline font-medium ms-1"

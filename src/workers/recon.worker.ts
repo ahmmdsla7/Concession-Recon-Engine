@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
-import { classifyFileName, parseConcessionFiles, parseOutboundFiles } from '../lib/parsers';
+import { classifyFilePayload, parseConcessionFiles, parseOutboundFiles } from '../lib/parsers';
 import { processDailyData } from '../lib/reconcile';
-import type { FilePayload, WorkerRequest, WorkerResponse } from '../types';
+import type { FileKind, FilePayload, WorkerRequest, WorkerResponse } from '../types';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -16,10 +16,14 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     if (req.type === 'import') {
       const concessionFiles: FilePayload[] = [];
       const outboundFiles: FilePayload[] = [];
+      const fileDetections: { name: string; kind: FileKind; method: 'headers' | 'filename' }[] = [];
 
       for (const f of req.files) {
-        const kind = f.kindOverride ?? classifyFileName(f.name);
-        if (kind === 'concession') concessionFiles.push(f);
+        const detected = f.kindOverride
+          ? { kind: f.kindOverride, method: 'filename' as const }
+          : classifyFilePayload(f);
+        fileDetections.push({ name: f.name, kind: detected.kind, method: detected.method });
+        if (detected.kind === 'concession') concessionFiles.push(f);
         else outboundFiles.push(f);
       }
 
@@ -83,6 +87,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
           concessionFiles: concessionFiles.map((f) => f.name),
           outboundFiles: outboundFiles.map((f) => f.name),
           warnings,
+          fileDetections,
         },
       });
       return;
