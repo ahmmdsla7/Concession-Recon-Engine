@@ -13,13 +13,15 @@ import type {
   BranchConfig,
   BranchSnapshot,
   BranchState,
+  BranchStatsStore,
   RawConcessionStore,
   RawOutboundStore,
   ReconOutput,
 } from '../types';
+import { createEmptyBranchStats, mergeIntoStatsLedger } from './stats';
 
 const DB_NAME = 'concession-recon-engine-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 interface AppMeta {
   branches: string[];
@@ -47,6 +49,10 @@ interface ReconDB extends DBSchema {
     key: string;
     value: ReconOutput | null;
   };
+  branchStats: {
+    key: string;
+    value: BranchStatsStore;
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<ReconDB>> | null = null;
@@ -64,6 +70,7 @@ function getDB(): Promise<IDBPDatabase<ReconDB>> {
           db.createObjectStore('branchRawOutbound');
         }
         if (!db.objectStoreNames.contains('branchOutput')) db.createObjectStore('branchOutput');
+        if (!db.objectStoreNames.contains('branchStats')) db.createObjectStore('branchStats');
       },
     });
   }
@@ -102,11 +109,12 @@ export async function saveAppMeta(meta: AppMeta): Promise<void> {
 export async function loadBranchState(branchCode: string): Promise<BranchState> {
   const branch = normalizeBranchCode(branchCode);
   const db = await getDB();
-  const [config, rawConcession, rawOutbound, output] = await Promise.all([
+  const [config, rawConcession, rawOutbound, output, savedStats] = await Promise.all([
     db.get('branchConfig', branch),
     db.get('branchRawConcession', branch),
     db.get('branchRawOutbound', branch),
     db.get('branchOutput', branch),
+    db.get('branchStats', branch),
   ]);
 
   const defaults = createDefaultConfig();
@@ -137,12 +145,24 @@ export async function loadBranchState(branchCode: string): Promise<BranchState> 
       await db.put('branchConfig', resolvedConfig, branch);
     }
   }
+  const resolvedRawConcession = rawConcession ?? createEmptyRawConcession();
+  let resolvedStats = savedStats ?? createEmptyBranchStats();
+  if (!savedStats && resolvedRawConcession.rows.length > 0) {
+    resolvedStats = mergeIntoStatsLedger(
+      createEmptyBranchStats(),
+      resolvedRawConcession.rows,
+      branch,
+    ).store;
+    await db.put('branchStats', resolvedStats, branch);
+  }
+
   return {
     branch,
     config: resolvedConfig,
-    rawConcession: rawConcession ?? createEmptyRawConcession(),
+    rawConcession: resolvedRawConcession,
     rawOutbound: rawOutbound ?? createEmptyRawOutbound(),
     output: output ?? null,
+    statsStore: resolvedStats,
   };
 }
 
@@ -205,11 +225,23 @@ export async function clearBranchAll(branchCode: string): Promise<void> {
   ]);
 }
 
+export async function saveBranchStats(
+  branchCode: string,
+  store: BranchStatsStore,
+): Promise<void> {
+  const db = await getDB();
+  await db.put('branchStats', store, normalizeBranchCode(branchCode));
+}
+
+export async function clearBranchStats(branchCode: string): Promise<void> {
+  await saveBranchStats(branchCode, createEmptyBranchStats());
+}
+
 export async function saveFullBranchState(state: BranchState): Promise<void> {
   const branch = normalizeBranchCode(state.branch);
   const db = await getDB();
   const tx = db.transaction(
-    ['branchConfig', 'branchRawConcession', 'branchRawOutbound', 'branchOutput'],
+    ['branchConfig', 'branchRawConcession', 'branchRawOutbound', 'branchOutput', 'branchStats'],
     'readwrite',
   );
   await Promise.all([
@@ -217,6 +249,7 @@ export async function saveFullBranchState(state: BranchState): Promise<void> {
     tx.objectStore('branchRawConcession').put(state.rawConcession, branch),
     tx.objectStore('branchRawOutbound').put(state.rawOutbound, branch),
     tx.objectStore('branchOutput').put(state.output, branch),
+    tx.objectStore('branchStats').put(state.statsStore, branch),
     tx.done,
   ]);
 }
@@ -230,6 +263,7 @@ export function buildBranchSnapshot(state: BranchState): BranchSnapshot {
     rawConcession: state.rawConcession,
     rawOutbound: state.rawOutbound,
     output: state.output,
+    statsStore: state.statsStore,
   };
 }
 
@@ -297,5 +331,9 @@ export function parseAndValidateSnapshot(rawJson: string): BranchSnapshot {
       updatedAt: typeof rawOut.updatedAt === 'string' ? rawOut.updatedAt : '',
     },
     output: (obj.output as ReconOutput | null) ?? null,
+    statsStore:
+      obj.statsStore && typeof obj.statsStore === 'object' && Array.isArray((obj.statsStore as BranchStatsStore).entries)
+        ? (obj.statsStore as BranchStatsStore)
+        : undefined,
   };
 }

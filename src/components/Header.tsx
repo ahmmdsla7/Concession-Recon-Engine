@@ -1,11 +1,15 @@
-import { Building2, Check, ChevronDown, Globe, Plus } from 'lucide-react';
+import { BarChart3, Building2, Check, ChevronDown, Globe, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { normalizeBranchCode } from '../constants';
 import { useI18n } from '../i18n';
 
+export type AppView = 'workspace' | 'stats';
+
 interface HeaderProps {
   branches: string[];
   activeBranch: string;
+  activeView: AppView;
+  onChangeView: (view: AppView) => void;
   onSelectBranch: (code: string) => void;
   onAddBranch: (code: string) => string | null;
   busy: boolean;
@@ -14,6 +18,8 @@ interface HeaderProps {
 export function Header({
   branches,
   activeBranch,
+  activeView,
+  onChangeView,
   onSelectBranch,
   onAddBranch,
   busy,
@@ -58,11 +64,17 @@ export function Header({
     setBranchMenuOpen(false);
   }
 
+  const isStats = activeView === 'stats';
+
   return (
     <header className="sticky top-0 z-30 h-14 bg-[#131921] text-white border-b border-[#263241]">
       <div className="max-w-[1360px] h-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
         {/* Brand */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <button
+          type="button"
+          onClick={() => onChangeView('workspace')}
+          className="flex items-center gap-2.5 min-w-0 text-start hover:opacity-90 transition-opacity"
+        >
           <div
             className="w-7 h-7 rounded-md bg-[#232F3E] border border-[#364659] flex items-center justify-center shrink-0"
             aria-hidden="true"
@@ -73,13 +85,31 @@ export function Header({
               <rect x="5.5" y="11" width="8.5" height="2" rx="1" fill="#CBD5E1" />
             </svg>
           </div>
-          <h1 className="text-[15px] font-semibold tracking-tight text-white truncate whitespace-nowrap">
+          <span className="text-[15px] font-semibold tracking-tight text-white truncate whitespace-nowrap">
             {t('Concession Recon Engine', 'محرك مطابقة الامتيازات')}
-          </h1>
-        </div>
+          </span>
+        </button>
 
-        {/* Right Controls: Branch + Language */}
+        {/* Right Controls: Stats + Branch + Language */}
         <div className="flex items-center gap-2 shrink-0">
+          {/* Stats Toggle Button (right next to Branch switcher) */}
+          <button
+            type="button"
+            onClick={() => onChangeView(isStats ? 'workspace' : 'stats')}
+            aria-pressed={isStats}
+            className={`h-8 px-3 rounded-md border text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              isStats
+                ? 'bg-[#FF9900] border-[#FF9900] text-[#0F1111] font-semibold hover:bg-[#FEBD69]'
+                : 'bg-[#232F3E] border-[#3A4A5C] text-white hover:bg-[#2E3D4F]'
+            }`}
+          >
+            <BarChart3
+              className={`w-3.5 h-3.5 shrink-0 ${isStats ? 'text-[#0F1111]' : 'text-[#FF9900]'}`}
+              aria-hidden="true"
+            />
+            <span>{t('Stats', 'الإحصائيات')}</span>
+          </button>
+
           {/* Branch Switcher */}
           <div className="relative" ref={branchRef}>
             <button

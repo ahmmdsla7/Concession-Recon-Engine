@@ -146,12 +146,33 @@ export interface ReconOutput {
   summary: ReconSummary;
 }
 
+export interface StatsLedgerEntry {
+  /** Deterministic dedup key: warehouse|orderId(lower)|asin(upper)|shipIso (or fingerprint fallback). */
+  key: string;
+  warehouseId: string;
+  shipIso: string;
+  orderId: string;
+  asin: string;
+  product: string;
+  concessionReason: string;
+  picker: string;
+  isSample?: boolean;
+  firstSeenAt: string;
+}
+
+export interface BranchStatsStore {
+  entries: StatsLedgerEntry[];
+  duplicatesSkipped: number;
+  updatedAt: string;
+}
+
 export interface BranchState {
   branch: string;
   config: BranchConfig;
   rawConcession: RawConcessionStore;
   rawOutbound: RawOutboundStore;
   output: ReconOutput | null;
+  statsStore: BranchStatsStore;
 }
 
 export interface BranchSnapshot {
@@ -162,6 +183,7 @@ export interface BranchSnapshot {
   rawConcession: RawConcessionStore;
   rawOutbound: RawOutboundStore;
   output: ReconOutput | null;
+  statsStore?: BranchStatsStore;
 }
 
 export interface DayOption {

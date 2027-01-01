@@ -10,9 +10,10 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmModal } from './components/ConfirmModal';
-import { Header } from './components/Header';
+import { Header, type AppView } from './components/Header';
 import { ResultsStep } from './components/ResultsStep';
 import { SettingsModal } from './components/SettingsModal';
+import { StatsView } from './components/StatsView';
 import {
   ALL_REASONS,
   createDefaultConfig,
@@ -24,10 +25,12 @@ import {
 import { useI18n } from './i18n';
 import { detectUnknownReasons, extractLatestDays } from './lib/parsers';
 import { createSampleFilePayloads, downloadSampleFixtures } from './lib/sampleData';
+import { createEmptyBranchStats, mergeIntoStatsLedger } from './lib/stats';
 import {
   clearBranchAll,
   clearBranchOutput,
   clearBranchRaw,
+  clearBranchStats,
   loadAppMeta,
   loadBranchState,
   saveAppMeta,
@@ -35,6 +38,7 @@ import {
   saveBranchOutput,
   saveBranchRawConcession,
   saveBranchRawOutbound,
+  saveBranchStats,
   saveFullBranchState,
 } from './lib/storage';
 import { reconWorker } from './lib/workerClient';
@@ -57,6 +61,7 @@ function makeInitialState(branch: string): BranchState {
     rawConcession: createEmptyRawConcession(),
     rawOutbound: createEmptyRawOutbound(),
     output: null,
+    statsStore: createEmptyBranchStats(),
   };
 }
 
@@ -72,6 +77,7 @@ export function App() {
   const [branchState, setBranchState] = useState<BranchState>(() =>
     makeInitialState(DEFAULT_BRANCH),
   );
+  const [activeView, setActiveView] = useState<AppView>('workspace');
   const [warnings, setWarnings] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -80,6 +86,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [clearMenuOpen, setClearMenuOpen] = useState(false);
   const [pendingClear, setPendingClear] = useState<ClearAction | null>(null);
+  const [confirmClearStatsOpen, setConfirmClearStatsOpen] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -273,6 +280,8 @@ export function App() {
         const nowIso = new Date().toISOString();
         let nextConcession = branchState.rawConcession;
         let nextOutbound = branchState.rawOutbound;
+        let nextStats = branchState.statsStore;
+        let statsAdded = 0;
 
         if (res.concessionStats) {
           const entry: ImportLogEntry = {
@@ -287,7 +296,18 @@ export function App() {
             statsHistory: [entry, ...branchState.rawConcession.statsHistory].slice(0, 25),
             updatedAt: nowIso,
           };
-          await saveBranchRawConcession(branchState.branch, nextConcession);
+          const merged = mergeIntoStatsLedger(
+            branchState.statsStore,
+            res.concessions,
+            branchState.branch,
+            { isSample: autoRun },
+          );
+          nextStats = merged.store;
+          statsAdded = merged.added;
+          await Promise.all([
+            saveBranchRawConcession(branchState.branch, nextConcession),
+            saveBranchStats(branchState.branch, nextStats),
+          ]);
         }
 
         if (res.outboundStats) {
@@ -330,6 +350,7 @@ export function App() {
             ...prev,
             rawConcession: nextConcession,
             rawOutbound: nextOutbound,
+            statsStore: nextStats,
             output,
           }));
           setMissingOnly(false);
@@ -346,9 +367,16 @@ export function App() {
             ...prev,
             rawConcession: nextConcession,
             rawOutbound: nextOutbound,
+            statsStore: nextStats,
           }));
           const parts: string[] = [];
-          if (res.concessionStats) parts.push(`Concession +${res.concessionStats.kept}`);
+          if (res.concessionStats) {
+            parts.push(
+              statsAdded > 0
+                ? `Concession +${res.concessionStats.kept} (Stats +${statsAdded})`
+                : `Concession +${res.concessionStats.kept}`,
+            );
+          }
           if (res.outboundStats) parts.push(`Outbound +${res.outboundStats.kept}`);
           showToast('success', t(`Imported (${parts.join(' · ')})`, `تم الاستيراد (${parts.join(' · ')})`));
         }
@@ -495,15 +523,35 @@ export function App() {
     showToast('success', t('Settings reset to defaults.', 'تمت إعادة الإعدادات للافتراضي.'));
   }, [handleUpdateConfig, showToast, t]);
 
+  const handleConfirmClearStats = useCallback(async () => {
+    setConfirmClearStatsOpen(false);
+    const branch = branchState.branch;
+    try {
+      await clearBranchStats(branch);
+      setBranchState((prev) => ({ ...prev, statsStore: createEmptyBranchStats() }));
+      showToast('success', t(`Cleared stats for ${branch}.`, `تم مسح إحصائيات ${branch}.`));
+    } catch {
+      showToast('error', t('Failed to clear stats.', 'تعذر مسح الإحصائيات.'));
+    }
+  }, [branchState.branch, showToast, t]);
+
   const handleImportSnapshot = useCallback(
     async (snapshot: BranchSnapshot, target: 'active' | 'snapshot-branch') => {
       const targetBranch = target === 'active' ? branchState.branch : snapshot.branch;
+      const seededStats =
+        snapshot.statsStore ??
+        mergeIntoStatsLedger(
+          createEmptyBranchStats(),
+          snapshot.rawConcession.rows,
+          targetBranch,
+        ).store;
       const nextState: BranchState = {
         branch: targetBranch,
         config: snapshot.config,
         rawConcession: snapshot.rawConcession,
         rawOutbound: snapshot.rawOutbound,
         output: snapshot.output,
+        statsStore: seededStats,
       };
       const nextBranches = branches.includes(targetBranch)
         ? branches
@@ -557,6 +605,8 @@ export function App() {
       <Header
         branches={branches}
         activeBranch={branchState.branch}
+        activeView={activeView}
+        onChangeView={setActiveView}
         onSelectBranch={handleSelectBranch}
         onAddBranch={handleAddBranch}
         busy={busy}
@@ -597,6 +647,14 @@ export function App() {
             <div className="h-12 bg-[#F3F5F7] rounded-md animate-pulse" />
             <div className="h-72 bg-[#F3F5F7] rounded-md animate-pulse" />
           </div>
+        ) : activeView === 'stats' ? (
+          <StatsView
+            branch={branchState.branch}
+            statsStore={branchState.statsStore}
+            latestOutput={branchState.output}
+            onBack={() => setActiveView('workspace')}
+            onRequestClearStats={() => setConfirmClearStatsOpen(true)}
+          />
         ) : (
           <>
             {/* Unified Upload + Days + Run Card */}
@@ -893,6 +951,19 @@ export function App() {
         confirmLabel={t('Reset', 'إعادة')}
         onConfirm={handleConfirmResetDefaults}
         onCancel={() => setConfirmResetOpen(false)}
+      />
+
+      <ConfirmModal
+        open={confirmClearStatsOpen}
+        title={t('Clear branch stats', 'مسح إحصائيات الفرع')}
+        description={t(
+          `Clears the deduplicated statistics history for ${branchState.branch}. Your uploaded files and latest results remain intact.`,
+          `سيتم مسح سجل الإحصائيات للفرع ${branchState.branch}. ستبقى ملفاتك الحالية وآخر النتائج محفوظة.`,
+        )}
+        confirmLabel={t('Clear stats', 'مسح الإحصائيات')}
+        destructive
+        onConfirm={() => void handleConfirmClearStats()}
+        onCancel={() => setConfirmClearStatsOpen(false)}
       />
     </div>
   );
