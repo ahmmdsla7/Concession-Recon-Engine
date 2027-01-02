@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { classifyFilePayload, parseConcessionFiles, parseOutboundFiles } from '../lib/parsers';
 import { processDailyData } from '../lib/reconcile';
-import type { FileKind, FilePayload, WorkerRequest, WorkerResponse } from '../types';
+import type { FileDetectionEntry, FilePayload, WorkerRequest, WorkerResponse } from '../types';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -16,19 +16,25 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     if (req.type === 'import') {
       const concessionFiles: FilePayload[] = [];
       const outboundFiles: FilePayload[] = [];
-      const fileDetections: { name: string; kind: FileKind; method: 'headers' | 'filename' }[] = [];
+      const fileDetections: FileDetectionEntry[] = [];
+      const rejectedFiles: FileDetectionEntry[] = [];
 
       for (const f of req.files) {
-        const detected = f.kindOverride
-          ? { kind: f.kindOverride, method: 'filename' as const }
-          : classifyFilePayload(f);
-        fileDetections.push({ name: f.name, kind: detected.kind, method: detected.method });
-        if (detected.kind === 'concession') concessionFiles.push(f);
-        else outboundFiles.push(f);
+        const detected = classifyFilePayload(f);
+        fileDetections.push(detected);
+        if (detected.kind === 'concession') {
+          concessionFiles.push(f);
+        } else if (detected.kind === 'outbound') {
+          outboundFiles.push(f);
+        } else {
+          rejectedFiles.push(detected);
+        }
       }
 
       let concessions = req.existingConcessions;
       let concessionStatsRows: typeof req.existingConcessions = [];
+      let concessionStatsByBranch: Record<string, typeof req.existingConcessions> = {};
+      let detectedBranches: string[] = [];
       let outbounds = req.existingOutbounds;
       let outboundHeaders = req.existingOutboundHeaders;
       let concessionStats = null;
@@ -51,6 +57,8 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         );
         concessions = res.rows;
         concessionStatsRows = res.allBranchRows;
+        concessionStatsByBranch = res.statsByBranch;
+        detectedBranches = res.detectedBranches;
         concessionStats = res.stats;
         warnings.push(...res.warnings);
       }
@@ -80,12 +88,15 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         result: {
           concessions,
           concessionStatsRows,
+          concessionStatsByBranch,
+          detectedBranches,
           outbounds,
           outboundHeaders,
           concessionStats,
           outboundStats,
           concessionFiles: concessionFiles.map((f) => f.name),
           outboundFiles: outboundFiles.map((f) => f.name),
+          rejectedFiles,
           warnings,
           fileDetections,
         },

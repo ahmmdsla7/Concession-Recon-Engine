@@ -25,12 +25,30 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && userEmail() == 'ahmedsalahfarag62@gmail.com';
+    }
+
     function isOwner(userId) {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(email) {
+      return email is string
+        && email.size() >= 3
+        && email.size() <= 128
+        && email == email.lower()
+        && email.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
     }
 
     function isValidBranchCode(code) {
@@ -41,75 +59,80 @@ service cloud.firestore {
       return key is string && key.size() == 7 && key.matches('^\\d{4}-\\d{2}$');
     }
 
-    function branchOwnerMatches(userId, branchId) {
-      return exists(/databases/$(database)/documents/users/$(userId)/branches/$(branchId))
-        && get(/databases/$(database)/documents/users/$(userId)/branches/$(branchId)).data.ownerId == userId;
+    function isActiveMemberOfBranch(branchId) {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/members/$(userEmail()))
+        && get(/databases/$(database)/documents/members/$(userEmail())).data.active == true
+        && branchId in get(/databases/$(database)/documents/members/$(userEmail())).data.branches;
+    }
+
+    function canAccessBranch(branchId) {
+      return isAdmin() || isActiveMemberOfBranch(branchId);
     }
 
     // ---- Entity Validation Blueprints ----
-    function isValidUserWorkspace(data, userId) {
-      return data.keys().hasAll(['ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'displayLabel', 'createdAt', 'updatedAt'])
-        && data.ownerId is string
-        && data.ownerId == userId
-        && (!('displayLabel' in data) || (data.displayLabel is string && data.displayLabel.size() <= 80))
+    function isValidMember(data, emailId) {
+      return data.keys().hasAll(['email', 'branches', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'branches', 'active', 'createdAt', 'updatedAt'])
+        && isValidEmailId(data.email)
+        && data.email == emailId
+        && data.branches is list
+        && data.branches.size() <= 50
+        && (data.branches.size() == 0 || (data.branches[0] is string && isValidBranchCode(data.branches[0])))
+        && data.active is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidBranchLedger(data, userId, branchId) {
+    function isValidBranchLedger(data, branchId) {
       return data.keys().hasAll([
-          'ownerId',
           'branchCode',
           'totalLines',
           'duplicatesSkipped',
           'chunkCount',
+          'updatedBy',
           'createdAt',
           'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId',
           'branchCode',
           'totalLines',
           'duplicatesSkipped',
           'chunkCount',
-          'seededVersion',
+          'updatedBy',
           'createdAt',
           'updatedAt'
         ])
-        && data.ownerId is string
-        && data.ownerId == userId
         && isValidBranchCode(data.branchCode)
         && data.branchCode == branchId
         && data.totalLines is int && data.totalLines >= 0 && data.totalLines <= 1000000
         && data.duplicatesSkipped is int && data.duplicatesSkipped >= 0 && data.duplicatesSkipped <= 10000000
         && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 5000
-        && (!('seededVersion' in data) || (data.seededVersion is int && data.seededVersion >= 0 && data.seededVersion <= 1000))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidStatsChunk(data, userId, branchId) {
+    function isValidStatsChunk(data, branchId) {
       return data.keys().hasAll([
-          'ownerId',
           'branchCode',
           'monthKey',
           'chunkIndex',
           'entries',
+          'updatedBy',
           'createdAt',
           'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId',
           'branchCode',
           'monthKey',
           'chunkIndex',
           'entries',
+          'updatedBy',
           'createdAt',
           'updatedAt'
         ])
-        && data.ownerId is string
-        && data.ownerId == userId
         && isValidBranchCode(data.branchCode)
         && data.branchCode == branchId
         && isValidMonthKey(data.monthKey)
@@ -117,13 +140,13 @@ service cloud.firestore {
         && data.entries is list
         && data.entries.size() <= 400
         && (data.entries.size() == 0 || (data.entries[0] is string && data.entries[0].size() <= 1000))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidUploadLog(data, userId, branchId) {
+    function isValidUploadLog(data, branchId) {
       return data.keys().hasAll([
-          'ownerId',
           'branchCode',
           'batchId',
           'fileName',
@@ -132,11 +155,11 @@ service cloud.firestore {
           'enrichedCount',
           'dateConflictCount',
           'status',
+          'uploadedBy',
           'createdAt',
           'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId',
           'branchCode',
           'batchId',
           'fileName',
@@ -145,11 +168,10 @@ service cloud.firestore {
           'enrichedCount',
           'dateConflictCount',
           'status',
+          'uploadedBy',
           'createdAt',
           'updatedAt'
         ])
-        && data.ownerId is string
-        && data.ownerId == userId
         && isValidBranchCode(data.branchCode)
         && data.branchCode == branchId
         && isValidId(data.batchId)
@@ -159,112 +181,230 @@ service cloud.firestore {
         && data.enrichedCount is int && data.enrichedCount >= 0 && data.enrichedCount <= 200000
         && data.dateConflictCount is int && data.dateConflictCount >= 0 && data.dateConflictCount <= 200000
         && data.status is string && data.status in ['active', 'undone']
+        && data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // ---- User Workspace ----
+    function isValidCopyPrevious(prev) {
+      return prev == null
+        || (prev is map
+          && prev.keys().hasAll(['copiedByUid', 'copiedByName', 'copiedByEmail', 'copiedAtMs'])
+          && prev.keys().hasOnly(['copiedByUid', 'copiedByName', 'copiedByEmail', 'copiedAtMs'])
+          && prev.copiedByUid is string && prev.copiedByUid.size() >= 1 && prev.copiedByUid.size() <= 128
+          && prev.copiedByName is string && prev.copiedByName.size() <= 120
+          && prev.copiedByEmail is string && prev.copiedByEmail.size() <= 128
+          && prev.copiedAtMs is int && prev.copiedAtMs >= 0);
+    }
+
+    function isValidCopyLogEntry(data, branchId) {
+      return data.keys().hasAll([
+          'branchCode',
+          'listType',
+          'orderId',
+          'asin',
+          'copiedByUid',
+          'copiedByName',
+          'copiedByEmail',
+          'copiedAtMs',
+          'previous',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'branchCode',
+          'listType',
+          'orderId',
+          'asin',
+          'copiedByUid',
+          'copiedByName',
+          'copiedByEmail',
+          'copiedAtMs',
+          'previous',
+          'updatedAt'
+        ])
+        && isValidBranchCode(data.branchCode)
+        && data.branchCode == branchId
+        && data.listType is string && data.listType in ['validation', 'builder']
+        && data.orderId is string && data.orderId.size() <= 80
+        && data.asin is string && data.asin.size() <= 32
+        && data.copiedByUid is string && data.copiedByUid.size() >= 1 && data.copiedByUid.size() <= 128
+        && data.copiedByName is string && data.copiedByName.size() <= 120
+        && data.copiedByEmail is string && data.copiedByEmail.size() <= 128
+        && data.copiedAtMs is int && data.copiedAtMs >= 0
+        && isValidCopyPrevious(data.previous)
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Members Allowlist (Admin writes; user reads only own doc) ----
+    match /members/{email} {
+      allow get: if isVerifiedUser()
+        && isValidEmailId(email)
+        && (isAdmin() || (request.auth.token.email is string && userEmail() == email));
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidEmailId(email)
+        && isValidMember(incoming(), email)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidEmailId(email)
+        && isValidMember(incoming(), email)
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['branches', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidEmailId(email);
+    }
+
+    // ---- Shared Branch Stats ----
+    match /branches/{branchId} {
+      allow get: if isValidBranchCode(branchId) && canAccessBranch(branchId);
+      allow list: if isAdmin();
+      allow create: if isValidBranchCode(branchId)
+        && canAccessBranch(branchId)
+        && isValidBranchLedger(incoming(), branchId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidBranchCode(branchId)
+        && canAccessBranch(branchId)
+        && isValidBranchLedger(incoming(), branchId)
+        && incoming().branchCode == existing().branchCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalLines',
+          'duplicatesSkipped',
+          'chunkCount',
+          'updatedBy',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidBranchCode(branchId);
+
+      // ---- Month-Partitioned Shared Stats Chunks ----
+      match /statsChunks/{chunkId} {
+        allow get: if isValidBranchCode(branchId) && isValidId(chunkId) && canAccessBranch(branchId);
+        allow list: if isValidBranchCode(branchId)
+          && canAccessBranch(branchId)
+          && existing().branchCode == branchId;
+        allow create: if isValidBranchCode(branchId)
+          && isValidId(chunkId)
+          && canAccessBranch(branchId)
+          && isValidStatsChunk(incoming(), branchId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/branches/$(branchId));
+        allow update: if isValidBranchCode(branchId)
+          && isValidId(chunkId)
+          && canAccessBranch(branchId)
+          && isValidStatsChunk(incoming(), branchId)
+          && incoming().branchCode == existing().branchCode
+          && incoming().monthKey == existing().monthKey
+          && incoming().chunkIndex == existing().chunkIndex
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedBy', 'updatedAt'])
+          && exists(/databases/$(database)/documents/branches/$(branchId));
+        allow delete: if isValidBranchCode(branchId)
+          && isValidId(chunkId)
+          && canAccessBranch(branchId)
+          && exists(/databases/$(database)/documents/branches/$(branchId));
+      }
+
+      // ---- Shared Upload Batch Audit Logs (with terminal 'undone' lock) ----
+      match /uploadLogs/{logId} {
+        allow get: if isValidBranchCode(branchId) && isValidId(logId) && canAccessBranch(branchId);
+        allow list: if isValidBranchCode(branchId)
+          && canAccessBranch(branchId)
+          && existing().branchCode == branchId;
+        allow create: if isValidBranchCode(branchId)
+          && isValidId(logId)
+          && canAccessBranch(branchId)
+          && isValidUploadLog(incoming(), branchId)
+          && incoming().uploadedBy == request.auth.uid
+          && incoming().status == 'active'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/branches/$(branchId));
+        allow update: if isValidBranchCode(branchId)
+          && isValidId(logId)
+          && canAccessBranch(branchId)
+          && isValidUploadLog(incoming(), branchId)
+          && incoming().branchCode == existing().branchCode
+          && incoming().batchId == existing().batchId
+          && incoming().uploadedBy == existing().uploadedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status == 'active'
+          && incoming().status == 'undone'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && exists(/databases/$(database)/documents/branches/$(branchId));
+        allow delete: if isValidBranchCode(branchId)
+          && isValidId(logId)
+          && canAccessBranch(branchId)
+          && exists(/databases/$(database)/documents/branches/$(branchId));
+      }
+
+      // ---- Shared 7-Day Copy Guard Log (Validation & Builder) ----
+      match /copyLog/{docId} {
+        allow get: if isValidBranchCode(branchId) && isValidId(docId) && canAccessBranch(branchId);
+        allow list: if isValidBranchCode(branchId)
+          && canAccessBranch(branchId)
+          && existing().branchCode == branchId;
+        allow create: if isValidBranchCode(branchId)
+          && isValidId(docId)
+          && canAccessBranch(branchId)
+          && isValidCopyLogEntry(incoming(), branchId)
+          && incoming().copiedByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/branches/$(branchId));
+        allow update: if isValidBranchCode(branchId)
+          && isValidId(docId)
+          && canAccessBranch(branchId)
+          && isValidCopyLogEntry(incoming(), branchId)
+          && incoming().branchCode == existing().branchCode
+          && incoming().listType == existing().listType
+          && incoming().orderId == existing().orderId
+          && incoming().asin == existing().asin
+          && incoming().updatedAt == request.time
+          && (
+            incoming().copiedByUid == request.auth.uid
+            || (
+              existing().copiedByUid == request.auth.uid
+              && existing().previous != null
+              && incoming().copiedByUid == existing().previous.copiedByUid
+              && incoming().copiedAtMs == existing().previous.copiedAtMs
+            )
+          )
+          && exists(/databases/$(database)/documents/branches/$(branchId));
+        allow delete: if isValidBranchCode(branchId)
+          && isValidId(docId)
+          && canAccessBranch(branchId)
+          && existing().copiedByUid == request.auth.uid
+          && exists(/databases/$(database)/documents/branches/$(branchId));
+      }
+    }
+
+    // ---- Legacy Per-User Archive (READ-ONLY for non-destructive migration) ----
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
-      allow create: if isOwner(userId)
-        && isValidId(userId)
-        && isValidUserWorkspace(incoming(), userId)
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isOwner(userId)
-        && isValidId(userId)
-        && isValidUserWorkspace(incoming(), userId)
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayLabel', 'updatedAt']);
-      allow delete: if false;
+      allow write: if false;
 
-      // ---- Branch Ledger Parent ----
       match /branches/{branchId} {
-        allow get: if isValidId(branchId) && isOwner(userId);
+        allow get: if isValidId(userId) && isValidBranchCode(branchId) && isOwner(userId);
         allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
-        allow create: if isOwner(userId)
-          && isValidId(branchId)
-          && isValidBranchCode(branchId)
-          && isValidBranchLedger(incoming(), userId, branchId)
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
-        allow update: if isOwner(userId)
-          && isValidId(branchId)
-          && isValidBranchLedger(incoming(), userId, branchId)
-          && incoming().ownerId == existing().ownerId
-          && incoming().branchCode == existing().branchCode
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'totalLines',
-            'duplicatesSkipped',
-            'chunkCount',
-            'seededVersion',
-            'updatedAt'
-          ]);
-        allow delete: if isOwner(userId) && isValidId(branchId);
+        allow write: if false;
 
-        // ---- Month-Partitioned Stats Chunks ----
         match /statsChunks/{chunkId} {
-          allow get: if isValidId(branchId) && isValidId(chunkId) && isOwner(userId);
+          allow get: if isValidId(userId) && isValidBranchCode(branchId) && isValidId(chunkId) && isOwner(userId);
           allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
-          allow create: if isOwner(userId)
-            && isValidId(branchId)
-            && isValidId(chunkId)
-            && isValidStatsChunk(incoming(), userId, branchId)
-            && incoming().createdAt == request.time
-            && incoming().updatedAt == request.time
-            && branchOwnerMatches(userId, branchId);
-          allow update: if isOwner(userId)
-            && isValidId(branchId)
-            && isValidId(chunkId)
-            && isValidStatsChunk(incoming(), userId, branchId)
-            && incoming().ownerId == existing().ownerId
-            && incoming().branchCode == existing().branchCode
-            && incoming().monthKey == existing().monthKey
-            && incoming().chunkIndex == existing().chunkIndex
-            && incoming().createdAt == existing().createdAt
-            && incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedAt'])
-            && branchOwnerMatches(userId, branchId);
-          allow delete: if isOwner(userId)
-            && isValidId(branchId)
-            && isValidId(chunkId)
-            && branchOwnerMatches(userId, branchId);
+          allow write: if false;
         }
 
-        // ---- Upload Batch Audit Logs (with terminal 'undone' lock) ----
         match /uploadLogs/{logId} {
-          allow get: if isValidId(branchId) && isValidId(logId) && isOwner(userId);
+          allow get: if isValidId(userId) && isValidBranchCode(branchId) && isValidId(logId) && isOwner(userId);
           allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
-          allow create: if isOwner(userId)
-            && isValidId(branchId)
-            && isValidId(logId)
-            && isValidUploadLog(incoming(), userId, branchId)
-            && incoming().status == 'active'
-            && incoming().createdAt == request.time
-            && incoming().updatedAt == request.time
-            && branchOwnerMatches(userId, branchId);
-          allow update: if isOwner(userId)
-            && isValidId(branchId)
-            && isValidId(logId)
-            && isValidUploadLog(incoming(), userId, branchId)
-            && incoming().ownerId == existing().ownerId
-            && incoming().branchCode == existing().branchCode
-            && incoming().batchId == existing().batchId
-            && incoming().createdAt == existing().createdAt
-            && incoming().updatedAt == request.time
-            && existing().status == 'active'
-            && incoming().status == 'undone'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-            && branchOwnerMatches(userId, branchId);
-          allow delete: if isOwner(userId)
-            && isValidId(branchId)
-            && isValidId(logId)
-            && branchOwnerMatches(userId, branchId);
+          allow write: if false;
         }
       }
     }

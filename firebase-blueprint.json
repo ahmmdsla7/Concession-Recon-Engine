@@ -1,22 +1,67 @@
 {
   "entities": {
-    "UserWorkspace": {
-      "title": "User Workspace",
-      "description": "Root workspace metadata for a signed-in operator (no PII stored).",
+    "Member": {
+      "title": "Member",
+      "description": "Access control entry granting a verified Google account access to specific branches.",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "email": {
           "type": "string",
-          "minLength": 1,
+          "description": "Lowercase email address matching the document ID.",
+          "minLength": 3,
           "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID of the workspace owner."
+          "pattern": "^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$"
         },
-        "displayLabel": {
+        "branches": {
+          "type": "array",
+          "description": "Bounded list (max 50) of uppercase branch codes the member may access."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this member currently has active access."
+        },
+        "createdAt": {
           "type": "string",
-          "minLength": 0,
-          "maxLength": 80,
-          "description": "Optional non-PII operator label."
+          "format": "date-time",
+          "description": "Server timestamp when the member record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the member record was last updated."
+        }
+      },
+      "required": ["email", "branches", "active", "createdAt", "updatedAt"]
+    },
+    "BranchLedger": {
+      "title": "BranchLedger",
+      "description": "Shared branch-level statistics metadata parent document.",
+      "type": "object",
+      "properties": {
+        "branchCode": {
+          "type": "string",
+          "description": "Normalized uppercase branch code matching the document ID.",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "totalLines": {
+          "type": "integer",
+          "description": "Total deduplicated concession lines stored for this branch."
+        },
+        "duplicatesSkipped": {
+          "type": "integer",
+          "description": "Cumulative duplicate lines skipped during imports."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of statsChunks documents under this branch."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the user who last updated the branch metadata.",
+          "minLength": 1,
+          "maxLength": 128
         },
         "createdAt": {
           "type": "string",
@@ -26,147 +71,121 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server last update timestamp."
+          "description": "Server last-updated timestamp."
         }
       },
-      "required": ["ownerId", "createdAt", "updatedAt"]
-    },
-    "BranchLedger": {
-      "title": "Branch Ledger",
-      "description": "Parent metadata document for one fulfillment branch stats ledger.",
-      "type": "object",
-      "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "branchCode": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 12,
-          "pattern": "^[A-Z0-9-]+$"
-        },
-        "totalLines": {
-          "type": "integer"
-        },
-        "duplicatesSkipped": {
-          "type": "integer"
-        },
-        "chunkCount": {
-          "type": "integer"
-        },
-        "seededVersion": {
-          "type": "integer"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["ownerId", "branchCode", "totalLines", "duplicatesSkipped", "chunkCount", "createdAt", "updatedAt"]
+      "required": ["branchCode", "totalLines", "duplicatesSkipped", "chunkCount", "updatedBy", "createdAt", "updatedAt"]
     },
     "StatsChunk": {
-      "title": "Stats Chunk",
-      "description": "Bounded chunk (max 400 compact records) storing deduplicated concession lines for a branch and month.",
+      "title": "StatsChunk",
+      "description": "Month-partitioned chunk of up to 400 compact encoded stats entries for a shared branch.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
         "branchCode": {
           "type": "string",
+          "description": "Normalized uppercase branch code matching the parent branch document.",
           "minLength": 2,
           "maxLength": 12,
           "pattern": "^[A-Z0-9-]+$"
         },
         "monthKey": {
           "type": "string",
+          "description": "Partition month key in YYYY-MM format (or 0000-00).",
           "minLength": 7,
           "maxLength": 7,
           "pattern": "^\\d{4}-\\d{2}$"
         },
         "chunkIndex": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Zero-based index within the month partition."
         },
         "entries": {
           "type": "array",
-          "description": "Up to 400 unit-separator-delimited strings: shipIso|orderId|asin|product|picker|reason|batchId."
+          "description": "Bounded list (max 400) of compact unit-separator encoded entry strings (max 1000 chars each)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the user who last wrote this chunk.",
+          "minLength": 1,
+          "maxLength": 128
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "Server creation timestamp."
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
         }
       },
-      "required": ["ownerId", "branchCode", "monthKey", "chunkIndex", "entries", "createdAt", "updatedAt"]
+      "required": ["branchCode", "monthKey", "chunkIndex", "entries", "updatedBy", "createdAt", "updatedAt"]
     },
     "UploadLog": {
-      "title": "Upload Log",
-      "description": "Audit record for each imported Concession batch enabling one-click undo.",
+      "title": "UploadLog",
+      "description": "Audit log for a branch Concession import batch with terminal undone lock.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
         "branchCode": {
           "type": "string",
+          "description": "Normalized uppercase branch code matching the parent branch document.",
           "minLength": 2,
           "maxLength": 12,
           "pattern": "^[A-Z0-9-]+$"
         },
         "batchId": {
           "type": "string",
+          "description": "Unique batch identifier matching document ID.",
           "minLength": 1,
-          "maxLength": 80,
+          "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "fileName": {
           "type": "string",
+          "description": "Original uploaded file name summary.",
           "minLength": 1,
           "maxLength": 160
         },
         "addedCount": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Number of new lines added in this batch."
         },
         "duplicateCount": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Number of duplicate lines skipped in this batch."
         },
         "enrichedCount": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Number of existing lines enriched with missing fields."
         },
         "dateConflictCount": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Number of order+ASIN date-shift pairs detected."
         },
         "status": {
           "type": "string",
-          "enum": ["active", "undone"]
+          "enum": ["active", "undone"],
+          "description": "Batch status; once undone it cannot revert to active."
+        },
+        "uploadedBy": {
+          "type": "string",
+          "description": "UID of the user who created the upload log.",
+          "minLength": 1,
+          "maxLength": 128
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "Server creation timestamp."
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
         }
       },
       "required": [
-        "ownerId",
         "branchCode",
         "batchId",
         "fileName",
@@ -175,27 +194,74 @@
         "enrichedCount",
         "dateConflictCount",
         "status",
+        "uploadedBy",
         "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CopyLogEntry": {
+      "title": "CopyLogEntry",
+      "description": "Shared 7-day copy guard entry keyed by list type + Order ID + ASIN to prevent duplicate work across teammates.",
+      "type": "object",
+      "properties": {
+        "branchCode": {
+          "type": "string",
+          "description": "Normalized uppercase branch code matching the parent branch document.",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "listType": {
+          "type": "string",
+          "enum": ["validation", "builder"],
+          "description": "Result list where the row was copied."
+        },
+        "orderId": { "type": "string", "maxLength": 80 },
+        "asin": { "type": "string", "maxLength": 32 },
+        "copiedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "copiedByName": { "type": "string", "maxLength": 120 },
+        "copiedByEmail": { "type": "string", "maxLength": 128 },
+        "copiedAtMs": { "type": "integer", "description": "Epoch milliseconds of the copy event." },
+        "previous": {
+          "type": ["object", "null"],
+          "description": "Snapshot of the previous valid copy record for safe Undo without erasing earlier copies."
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "branchCode",
+        "listType",
+        "orderId",
+        "asin",
+        "copiedByUid",
+        "copiedByName",
+        "copiedByEmail",
+        "copiedAtMs",
+        "previous",
         "updatedAt"
       ]
     }
   },
   "firestore": {
-    "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserWorkspace" },
-      "description": "Root workspace metadata owned strictly by userId."
+    "/members/{email}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "RBAC allowlist keyed by lowercase email. Admin writes; each user reads only their own document."
     },
-    "/users/{userId}/branches/{branchId}": {
+    "/branches/{branchId}": {
       "schema": { "$ref": "#/entities/BranchLedger" },
-      "description": "Branch ledger summary document owned strictly by userId."
+      "description": "Shared branch statistics parent document accessible to admin or active members of that branch."
     },
-    "/users/{userId}/branches/{branchId}/statsChunks/{chunkId}": {
+    "/branches/{branchId}/statsChunks/{chunkId}": {
       "schema": { "$ref": "#/entities/StatsChunk" },
-      "description": "Bounded month/index chunks containing deduplicated stats lines."
+      "description": "Shared month-partitioned chunks of deduplicated Concession stats."
     },
-    "/users/{userId}/branches/{branchId}/uploadLogs/{logId}": {
+    "/branches/{branchId}/uploadLogs/{logId}": {
       "schema": { "$ref": "#/entities/UploadLog" },
-      "description": "Batch upload audit logs supporting undo."
+      "description": "Shared upload batch logs with terminal undone status lock."
+    },
+    "/branches/{branchId}/copyLog/{docId}": {
+      "schema": { "$ref": "#/entities/CopyLogEntry" },
+      "description": "Shared 7-day copy guard log for Pick Details (builder) and Review Sheet (validation)."
     }
   }
 }

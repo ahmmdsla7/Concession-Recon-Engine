@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessView } from './components/AccessView';
 import { ConfirmModal } from './components/ConfirmModal';
 import { Header, type AppView } from './components/Header';
 import { ResultsStep } from './components/ResultsStep';
@@ -22,9 +23,21 @@ import {
   createEmptyRawOutbound,
   DEFAULT_BRANCH,
   normalizeBranchCode,
+  normalizeReason,
 } from './constants';
 import { useI18n } from './i18n';
-import { clearCloudBranchStats, syncBranchStatsWithCloud } from './lib/cloudStats';
+import {
+  canUserAccessBranch,
+  createSignedOutAccess,
+  loadUserAccess,
+  type UserAccessState,
+} from './lib/access';
+import {
+  clearCloudBranchStats,
+  migrateAllLegacyBranches,
+  syncBranchStatsWithCloud,
+} from './lib/cloudStats';
+import type { CopyActor } from './lib/copyGuard';
 import { auth, signInWithGoogle, signOutGoogle, testConnection } from './lib/firebase';
 import { detectUnknownReasons, extractLatestDays } from './lib/parsers';
 import { createSampleFilePayloads, downloadSampleFixtures } from './lib/sampleData';
@@ -42,7 +55,7 @@ import {
   clearBranchStats,
   loadAppMeta,
   loadBranchState,
-  restoreQca4StatsSeed,
+  loadBranchStats,
   saveAppMeta,
   saveBranchConfig,
   saveBranchStats,
@@ -54,6 +67,7 @@ import type {
   BranchSnapshot,
   BranchState,
   BranchStatsStore,
+  FileDetectionEntry,
   FilePayload,
   ImportLogEntry,
 } from './types';
@@ -87,6 +101,7 @@ export function App() {
   );
   const [activeView, setActiveView] = useState<AppView>('workspace');
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [fileDetections, setFileDetections] = useState<FileDetectionEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [progress, setProgress] = useState<{ percent: number; message: string } | null>(null);
@@ -98,8 +113,10 @@ export function App() {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [userAccess, setUserAccess] = useState<UserAccessState>(() => createSignedOutAccess());
   const [authReady, setAuthReady] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [migratingLegacy, setMigratingLegacy] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const clearRef = useRef<HTMLDivElement>(null);
@@ -116,6 +133,21 @@ export function App() {
       label: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Account',
     };
   }, [firebaseUser]);
+
+  const copyActor: CopyActor = useMemo(() => {
+    if (firebaseUser) {
+      return {
+        uid: firebaseUser.uid,
+        name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'User',
+        email: (firebaseUser.email || '').toLowerCase(),
+      };
+    }
+    return {
+      uid: 'local-browser',
+      name: t('Local browser', 'هذا الجهاز'),
+      email: '',
+    };
+  }, [firebaseUser, t]);
 
   useEffect(() => {
     if (!toast) return;
@@ -168,13 +200,46 @@ export function App() {
     void testConnection();
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
-      setAuthReady(true);
+      if (!user) {
+        setUserAccess(createSignedOutAccess());
+        setAuthReady(true);
+        return;
+      }
+      setAuthReady(false);
+      void loadUserAccess(user)
+        .then((access) => {
+          if (!cancelled) {
+            setUserAccess(access);
+            if (!access.isAdmin) {
+              setActiveView((prev) => (prev === 'access' ? 'workspace' : prev));
+            }
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setUserAccess({
+              status: 'no_access',
+              isAdmin: false,
+              isActive: false,
+              email: user.email ? user.email.toLowerCase() : null,
+              allowedBranches: [],
+            });
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setAuthReady(true);
+        });
     });
     return () => {
       cancelled = true;
       unsubAuth();
     };
   }, [showToast, t]);
+
+  const canAccessActiveBranch = useMemo(
+    () => canUserAccessBranch(userAccess, branchState.branch),
+    [userAccess, branchState.branch],
+  );
 
   const runCloudSync = useCallback(
     async (
@@ -183,13 +248,11 @@ export function App() {
       options?: { silent?: boolean },
     ) => {
       if (!firebaseUser || !firebaseUser.emailVerified) return;
-      const label =
-        firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Operator';
+      if (!canUserAccessBranch(userAccess, branchCode)) return;
       setCloudSyncing(true);
       try {
         const res = await syncBranchStatsWithCloud(
           firebaseUser.uid,
-          label,
           branchCode,
           storeToSync,
         );
@@ -198,11 +261,18 @@ export function App() {
           prev.branch === branchCode ? { ...prev, statsStore: res.store } : prev,
         );
         if (!options?.silent) {
+          const legacyNote =
+            res.migratedFromLegacy > 0
+              ? t(
+                  ` · ${res.migratedFromLegacy} migrated`,
+                  ` · ${res.migratedFromLegacy} تم نقله`,
+                )
+              : '';
           showToast(
             'success',
             t(
-              `Synced ${branchCode}: ${res.totalCloudLines.toLocaleString()} lines (+${res.addedFromCloud} pulled, +${res.pushedToCloud} pushed)`,
-              `تمت مزامنة ${branchCode}: ${res.totalCloudLines.toLocaleString()} سطر (+${res.addedFromCloud} سُحب، +${res.pushedToCloud} رُفع)`,
+              `Synced ${branchCode}: ${res.totalCloudLines.toLocaleString()} lines (+${res.addedFromCloud} pulled, +${res.pushedToCloud} pushed)${legacyNote}`,
+              `تمت مزامنة ${branchCode}: ${res.totalCloudLines.toLocaleString()} سطر (+${res.addedFromCloud} سُحب، +${res.pushedToCloud} رُفع)${legacyNote}`,
             ),
           );
         }
@@ -219,17 +289,18 @@ export function App() {
         setCloudSyncing(false);
       }
     },
-    [firebaseUser, showToast, t],
+    [firebaseUser, userAccess, showToast, t],
   );
 
-  // Auto-sync once per (user, branch) after hydration + auth are ready
+  // Auto-sync once per (user, branch) after hydration + auth + member access are ready
   useEffect(() => {
     if (hydrating || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    if (!canUserAccessBranch(userAccess, branchState.branch)) return;
     const syncKey = `${firebaseUser.uid}|${branchState.branch}`;
     if (lastAutoSyncedKeyRef.current === syncKey) return;
     lastAutoSyncedKeyRef.current = syncKey;
     void runCloudSync(branchState.branch, branchState.statsStore, { silent: true });
-  }, [authReady, branchState.branch, branchState.statsStore, firebaseUser, hydrating, runCloudSync]);
+  }, [authReady, branchState.branch, branchState.statsStore, firebaseUser, hydrating, runCloudSync, userAccess]);
 
   const availableDays = useMemo(
     () =>
@@ -329,7 +400,7 @@ export function App() {
           setWarnings([
             t(
               `Skipped unsupported files: ${rejectedNames.join(', ')}`,
-              `تم تجاهل ملفات غير مدعومة: ${rejectedNames.join(', ')}`,
+              `سيبنا ملفات بصيغة مش مدعومة: ${rejectedNames.join(', ')}`,
             ),
           ]);
         }
@@ -342,14 +413,14 @@ export function App() {
           ? [
               t(
                 `Skipped unsupported files: ${rejectedNames.join(', ')}`,
-                `تم تجاهل ملفات غير مدعومة: ${rejectedNames.join(', ')}`,
+                `سيبنا ملفات بصيغة مش مدعومة: ${rejectedNames.join(', ')}`,
               ),
             ]
           : [],
       );
       setProgress({
         percent: 5,
-        message: t('Reading files...', 'قراءة الملفات...'),
+        message: t('Reading files...', 'بنقرا الملفات...'),
       });
 
       try {
@@ -365,13 +436,30 @@ export function App() {
           (percent, message) => setProgress({ percent, message }),
         );
 
+        if (!autoRun && res.fileDetections.length > 0) {
+          setFileDetections((prev) => [...res.fileDetections, ...prev].slice(0, 12));
+        }
+
         const nowIso = new Date().toISOString();
         let nextConcession = branchState.rawConcession;
         let nextOutbound = branchState.rawOutbound;
         let nextStats = branchState.statsStore;
+        let nextConfig = branchState.config;
+        let nextBranches = branches;
         let statsAdded = 0;
         let statsDup = 0;
         let statsEnriched = 0;
+        let newBranchesAdded: string[] = [];
+        let newReasonsAdded: string[] = [];
+        let routedBranchCount = 0;
+
+        // Show clear bilingual rejection messages for rejected files (never block valid files)
+        if (res.rejectedFiles.length > 0) {
+          const rejMsgs = res.rejectedFiles.map((rf) =>
+            t(rf.reasonEn || `Rejected "${rf.name}".`, rf.reasonAr || `اترفض الملف "${rf.name}".`),
+          );
+          setWarnings((prev) => [...prev, ...rejMsgs]);
+        }
 
         if (res.concessionStats) {
           const entry: ImportLogEntry = {
@@ -386,23 +474,112 @@ export function App() {
             statsHistory: [entry, ...branchState.rawConcession.statsHistory].slice(0, 25),
             updatedAt: nowIso,
           };
-          const merged = mergeIntoStatsLedger(
-            branchState.statsStore,
-            res.concessionStatsRows,
-            branchState.branch,
-            {
-              isSample: autoRun,
-              fileName: res.concessionFiles.join(', '),
-              recordLog: !autoRun,
-            },
+
+          // Phase 3: Auto-detect and persist new branches found in Concession file
+          const detectedNorm = Array.from(
+            new Set(
+              (res.detectedBranches ?? [])
+                .map(normalizeBranchCode)
+                .filter((b) => b && b.length >= 2 && b.length <= 12 && /^[A-Z0-9-]+$/.test(b)),
+            ),
           );
-          nextStats = merged.store;
-          statsAdded = merged.added;
-          statsDup = merged.skippedDup;
-          statsEnriched = merged.enriched;
-          await saveBranchStats(branchState.branch, nextStats);
-          if (!autoRun && firebaseUser && firebaseUser.emailVerified) {
-            void runCloudSync(branchState.branch, nextStats, { silent: true });
+          const unseenBranches = detectedNorm.filter((b) => !nextBranches.includes(b));
+          if (unseenBranches.length > 0) {
+            newBranchesAdded = unseenBranches;
+            nextBranches = [...nextBranches, ...unseenBranches].sort((a, b) => a.localeCompare(b));
+            setBranches(nextBranches);
+            await saveAppMeta({ branches: nextBranches, activeBranch: branchState.branch });
+          }
+
+          // Phase 3: Route every Concession row to the stats store of its own branch (never mix)
+          const byBranchEntries = Object.entries(res.concessionStatsByBranch ?? {});
+          const allStatsRowsForReasons = byBranchEntries.flatMap(([, rows]) => rows);
+          if (byBranchEntries.length > 0) {
+            for (const [rawCode, rows] of byBranchEntries) {
+              const targetBranch = normalizeBranchCode(rawCode);
+              if (!targetBranch || rows.length === 0) continue;
+              routedBranchCount++;
+              const baseStore =
+                targetBranch === branchState.branch
+                  ? branchState.statsStore
+                  : await loadBranchStats(targetBranch);
+              const merged = mergeIntoStatsLedger(baseStore, rows, targetBranch, {
+                isSample: autoRun,
+                fileName: res.concessionFiles.join(', '),
+                recordLog: !autoRun,
+              });
+              await saveBranchStats(targetBranch, merged.store);
+              if (targetBranch === branchState.branch) {
+                nextStats = merged.store;
+                statsAdded = merged.added;
+                statsDup = merged.skippedDup;
+                statsEnriched = merged.enriched;
+              }
+              if (
+                !autoRun &&
+                firebaseUser &&
+                firebaseUser.emailVerified &&
+                canUserAccessBranch(userAccess, targetBranch)
+              ) {
+                void runCloudSync(targetBranch, merged.store, { silent: true });
+              }
+            }
+          } else {
+            const merged = mergeIntoStatsLedger(
+              branchState.statsStore,
+              res.concessionStatsRows,
+              branchState.branch,
+              {
+                isSample: autoRun,
+                fileName: res.concessionFiles.join(', '),
+                recordLog: !autoRun,
+              },
+            );
+            nextStats = merged.store;
+            statsAdded = merged.added;
+            statsDup = merged.skippedDup;
+            statsEnriched = merged.enriched;
+            await saveBranchStats(branchState.branch, nextStats);
+            if (
+              !autoRun &&
+              firebaseUser &&
+              firebaseUser.emailVerified &&
+              canUserAccessBranch(userAccess, branchState.branch)
+            ) {
+              void runCloudSync(branchState.branch, nextStats, { silent: true });
+            }
+          }
+
+          // Phase 3: Auto-detect new reasons, persist as DISABLED, and mark "New"
+          if (!autoRun) {
+            const knownNorms = new Set(
+              [...ALL_REASONS, ...nextConfig.customReasons].map(normalizeReason),
+            );
+            const reasonMap = new Map<string, string>();
+            for (const row of allStatsRowsForReasons.length > 0
+              ? allStatsRowsForReasons
+              : res.concessionStatsRows) {
+              const rawReason = String(row.concessionReason ?? '').trim();
+              if (!rawReason) continue;
+              const norm = normalizeReason(rawReason);
+              if (!norm || knownNorms.has(norm) || reasonMap.has(norm)) continue;
+              reasonMap.set(norm, rawReason);
+            }
+            if (reasonMap.size > 0) {
+              newReasonsAdded = Array.from(reasonMap.values());
+              const existingNewNorms = new Set((nextConfig.newReasons ?? []).map(normalizeReason));
+              const mergedNew = [
+                ...(nextConfig.newReasons ?? []),
+                ...newReasonsAdded.filter((r) => !existingNewNorms.has(normalizeReason(r))),
+              ];
+              // Do NOT add to enabledReasons — new reasons start disabled!
+              nextConfig = {
+                ...nextConfig,
+                customReasons: [...nextConfig.customReasons, ...newReasonsAdded],
+                newReasons: mergedNew,
+              };
+              await saveBranchConfig(branchState.branch, nextConfig);
+            }
           }
         }
 
@@ -429,12 +606,12 @@ export function App() {
         if (autoRun && nextConcession.rows.length > 0) {
           setProgress({
             percent: 70,
-            message: t('Matching orders...', 'مطابقة الطلبات...'),
+            message: t('Matching orders...', 'بنطابق الطلبات...'),
           });
           const output = await reconWorker.reconcile(
             {
               branch: branchState.branch,
-              config: branchState.config,
+              config: nextConfig,
               concessions: nextConcession.rows,
               outbounds: nextOutbound.rows,
             },
@@ -442,6 +619,7 @@ export function App() {
           );
           setBranchState((prev) => ({
             ...prev,
+            config: nextConfig,
             rawConcession: nextConcession,
             rawOutbound: nextOutbound,
             statsStore: nextStats,
@@ -453,12 +631,13 @@ export function App() {
             'success',
             t(
               `Sample ready: ${totalUniqueOrders} orders · ${matchedOutbound} matched · ${missingOutbound} missing`,
-              `البيانات جاهزة: ${totalUniqueOrders} طلب · ${matchedOutbound} مطابق · ${missingOutbound} مفقود`,
+              `الداتا التجريبية جاهزة: ${totalUniqueOrders} طلب · ${matchedOutbound} مطابق · ${missingOutbound} ناقص`,
             ),
           );
         } else {
           setBranchState((prev) => ({
             ...prev,
+            config: nextConfig,
             rawConcession: nextConcession,
             rawOutbound: nextOutbound,
             statsStore: nextStats,
@@ -469,28 +648,50 @@ export function App() {
             if (statsAdded > 0) statBits.push(`+${statsAdded}`);
             if (statsDup > 0) statBits.push(`${statsDup} dup`);
             if (statsEnriched > 0) statBits.push(`${statsEnriched} enriched`);
+            const branchNote = routedBranchCount > 1 ? ` · ${routedBranchCount} branches` : '';
             parts.push(
               statBits.length > 0
-                ? `Concession +${res.concessionStats.kept} (Stats: ${statBits.join(', ')})`
-                : `Concession +${res.concessionStats.kept}`,
+                ? `Concession +${res.concessionStats.kept} (Stats: ${statBits.join(', ')}${branchNote})`
+                : `Concession +${res.concessionStats.kept}${branchNote}`,
             );
           }
           if (res.outboundStats) parts.push(`Outbound +${res.outboundStats.kept}`);
-          showToast('success', t(`Imported (${parts.join(' · ')})`, `تم الاستيراد (${parts.join(' · ')})`));
+          if (newBranchesAdded.length > 0) {
+            parts.push(t(`New branch: ${newBranchesAdded.join(', ')}`, `فرع جديد: ${newBranchesAdded.join(', ')}`));
+          }
+          if (newReasonsAdded.length > 0) {
+            parts.push(
+              t(
+                `${newReasonsAdded.length} new reason(s) added disabled`,
+                `${newReasonsAdded.length} سبب جديد اتضاف متعطل`,
+              ),
+            );
+          }
+          if (parts.length > 0) {
+            showToast('success', t(`Imported (${parts.join(' · ')})`, `اترفع بنجاح (${parts.join(' · ')})`));
+          } else if (res.rejectedFiles.length > 0) {
+            showToast(
+              'error',
+              t(
+                `No valid files imported (${res.rejectedFiles.length} rejected).`,
+                `مفيش ملفات سليمة اترفعت (${res.rejectedFiles.length} اترفضوا).`,
+              ),
+            );
+          }
         }
       } catch (err) {
         showToast(
           'error',
           err instanceof Error
             ? err.message
-            : t('Failed to read files.', 'فشل قراءة الملفات.'),
+            : t('Failed to read files.', 'مقدرناش نقرا الملفات.'),
         );
       } finally {
         setBusy(false);
         setProgress(null);
       }
     },
-    [branchState, firebaseUser, runCloudSync, showToast, t],
+    [branchState, branches, firebaseUser, userAccess, runCloudSync, showToast, t],
   );
 
   const handleLoadSample = useCallback(() => {
@@ -625,7 +826,7 @@ export function App() {
     const branch = branchState.branch;
     try {
       const empty = await clearBranchStats(branch);
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && firebaseUser.emailVerified && canUserAccessBranch(userAccess, branch)) {
         await clearCloudBranchStats(firebaseUser.uid, branch);
       }
       setBranchState((prev) => ({ ...prev, statsStore: empty }));
@@ -633,27 +834,47 @@ export function App() {
     } catch {
       showToast('error', t('Failed to clear stats.', 'تعذر مسح الإحصائيات.'));
     }
-  }, [branchState.branch, firebaseUser, showToast, t]);
+  }, [branchState.branch, firebaseUser, userAccess, showToast, t]);
 
-  const handleRestoreQca4Archive = useCallback(async () => {
-    if (branchState.branch !== 'QCA4') return;
+  const handleMigrateLegacyCloud = useCallback(async () => {
+    if (!firebaseUser || !userAccess.isAdmin || migratingLegacy) return;
+    setMigratingLegacy(true);
     try {
-      const next = await restoreQca4StatsSeed(branchState.statsStore);
-      setBranchState((prev) => ({ ...prev, statsStore: next }));
-      if (firebaseUser && firebaseUser.emailVerified) {
-        void runCloudSync('QCA4', next, { silent: true });
+      const results = await migrateAllLegacyBranches(firebaseUser.uid);
+      if (results.length === 0) {
+        showToast(
+          'success',
+          t(
+            'No legacy branch data found under users/{uid}/branches.',
+            'لا توجد بيانات قديمة تحت users/{uid}/branches.',
+          ),
+        );
+      } else {
+        const summaryText = results
+          .map((r) => `${r.branch} (+${r.migrated})`)
+          .join(' · ');
+        showToast(
+          'success',
+          t(
+            `Migrated without deleting originals: ${summaryText}`,
+            `تم النقل بدون حذف البيانات الأصلية: ${summaryText}`,
+          ),
+        );
+        if (results.some((r) => r.branch === branchState.branch)) {
+          void runCloudSync(branchState.branch, branchState.statsStore, { silent: true });
+        }
       }
+    } catch (err) {
       showToast(
-        'success',
-        t(
-          `Restored ${next.entries.length.toLocaleString()} historical lines for QCA4.`,
-          `تمت استعادة ${next.entries.length.toLocaleString()} سطر تاريخي لفرع QCA4.`,
-        ),
+        'error',
+        err instanceof Error
+          ? err.message
+          : t('Legacy migration failed.', 'فشل نقل الإحصائيات القديمة.'),
       );
-    } catch {
-      showToast('error', t('Failed to restore archive.', 'تعذر استعادة الأرشيف.'));
+    } finally {
+      setMigratingLegacy(false);
     }
-  }, [branchState.branch, branchState.statsStore, firebaseUser, runCloudSync, showToast, t]);
+  }, [branchState.branch, branchState.statsStore, firebaseUser, migratingLegacy, runCloudSync, showToast, t, userAccess.isAdmin]);
 
   const handleSignIn = useCallback(async () => {
     try {
@@ -699,7 +920,7 @@ export function App() {
         );
         await saveBranchStats(branchState.branch, merged.store);
         setBranchState((prev) => ({ ...prev, statsStore: merged.store }));
-        if (firebaseUser && firebaseUser.emailVerified) {
+        if (firebaseUser && firebaseUser.emailVerified && canUserAccessBranch(userAccess, branchState.branch)) {
           void runCloudSync(branchState.branch, merged.store, { silent: true });
         }
         const invalidNote =
@@ -720,7 +941,7 @@ export function App() {
         );
       }
     },
-    [branchState.branch, branchState.statsStore, firebaseUser, runCloudSync, showToast, t],
+    [branchState.branch, branchState.statsStore, firebaseUser, userAccess, runCloudSync, showToast, t],
   );
 
   const handleUndoBatch = useCallback(
@@ -731,7 +952,7 @@ export function App() {
       );
       await saveBranchStats(branchState.branch, store);
       setBranchState((prev) => ({ ...prev, statsStore: store }));
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && firebaseUser.emailVerified && canUserAccessBranch(userAccess, branchState.branch)) {
         void runCloudSync(branchState.branch, store, { silent: true });
       }
       showToast(
@@ -742,7 +963,7 @@ export function App() {
         ),
       );
     },
-    [branchState.branch, branchState.statsStore, firebaseUser, runCloudSync, showToast, t],
+    [branchState.branch, branchState.statsStore, firebaseUser, userAccess, runCloudSync, showToast, t],
   );
 
   const handleImportSnapshot = useCallback(
@@ -781,26 +1002,26 @@ export function App() {
 
   const clearModalMeta: Record<ClearAction, { title: string; desc: string; label: string }> = {
     output: {
-      title: t('Clear results', 'مسح النتائج'),
+      title: t('Clear results', 'مسح النتايج'),
       desc: t(
-        `Removes Ready_Builder and Ready_Validation results for ${branchState.branch}.`,
-        `سيتم حذف نتائج ${branchState.branch} فقط.`,
+        `Removes Pick Details and Review Sheet results for ${branchState.branch}.`,
+        `هيتمسح شيت تفاصيل السحب وشيت المراجعة لفرع ${branchState.branch} بس.`,
       ),
-      label: t('Clear results', 'مسح النتائج'),
+      label: t('Clear results', 'مسح النتايج'),
     },
     raw: {
       title: t('Clear uploaded files', 'مسح الملفات المرفوعة'),
       desc: t(
         `Removes imported Concession and Outbound rows for ${branchState.branch}.`,
-        `سيتم حذف البيانات الخام للفرع ${branchState.branch}.`,
+        `هيتمسح داتا الـ Concession والـ Outbound الخام لفرع ${branchState.branch}.`,
       ),
       label: t('Clear files', 'مسح الملفات'),
     },
     all: {
-      title: t('Clear all branch data', 'مسح جميع بيانات الفرع'),
+      title: t('Clear all branch data', 'مسح كل داتا الفرع'),
       desc: t(
         `Removes all uploaded files and results for ${branchState.branch}. Settings stay saved.`,
-        `سيتم حذف الملفات والنتائج للفرع ${branchState.branch}. تبقى الإعدادات محفوظة.`,
+        `هيتمسح كل الملفات والنتايج لفرع ${branchState.branch}. الإعدادات هتفضل محفوظة.`,
       ),
       label: t('Clear all', 'مسح الكل'),
     },
@@ -816,6 +1037,7 @@ export function App() {
         branches={branches}
         activeBranch={branchState.branch}
         activeView={activeView}
+        isAdmin={userAccess.isAdmin}
         onChangeView={setActiveView}
         onSelectBranch={handleSelectBranch}
         onAddBranch={handleAddBranch}
@@ -852,17 +1074,55 @@ export function App() {
 
       {/* Main Single-Page Workspace */}
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-5 space-y-4">
+        {!hydrating && authReady && firebaseUser && !canAccessActiveBranch && (
+          <div className="px-4 py-2.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-xs text-[#B12704] flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {userAccess.status === 'no_access'
+                ? t(
+                    `No access: ${userAccess.email ?? ''} is not an active member. Ask the admin to grant access. Local file processing still works without sign-in.`,
+                    `لا توجد صلاحية: الحساب ${userAccess.email ?? ''} غير مضاف أو معطّل. تواصل مع المسؤول لتفعيل الوصول. معالجة الملفات المحلية لا تزال تعمل بدون تسجيل دخول.`,
+                  )
+                : userAccess.status === 'unverified'
+                  ? t(
+                      'No access: your Google email is not verified. Local file processing still works.',
+                      'لا توجد صلاحية: بريد Google غير موثّق. معالجة الملفات المحلية لا تزال تعمل.',
+                    )
+                  : t(
+                      `No cloud access to branch ${branchState.branch}. Local file processing still works.`,
+                      `لا توجد صلاحية وصول سحابي للفرع ${branchState.branch}. معالجة الملفات المحلية لا تزال تعمل.`,
+                    )}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="underline font-medium hover:opacity-80 whitespace-nowrap"
+            >
+              {t('Sign out', 'تسجيل الخروج')}
+            </button>
+          </div>
+        )}
+
         {hydrating ? (
           <div className="card-surface rounded-lg p-6 space-y-3">
             <div className="h-12 bg-[#F3F5F7] rounded-md animate-pulse" />
             <div className="h-72 bg-[#F3F5F7] rounded-md animate-pulse" />
           </div>
+        ) : activeView === 'access' && userAccess.isAdmin ? (
+          <AccessView
+            knownBranches={branches}
+            migratingLegacy={migratingLegacy}
+            onMigrateLegacy={() => void handleMigrateLegacyCloud()}
+            onBack={() => setActiveView('workspace')}
+            onNotify={showToast}
+          />
         ) : activeView === 'stats' ? (
           <StatsView
             branch={branchState.branch}
             statsStore={branchState.statsStore}
             latestOutput={branchState.output}
             cloudUser={cloudUserInfo}
+            accessStatus={userAccess.status}
+            canAccessBranch={canAccessActiveBranch}
             cloudSyncing={cloudSyncing}
             onSignIn={() => void handleSignIn()}
             onSignOut={() => void handleSignOut()}
@@ -873,7 +1133,6 @@ export function App() {
             onUndoBatch={(batchId) => void handleUndoBatch(batchId)}
             onBack={() => setActiveView('workspace')}
             onRequestClearStats={() => setConfirmClearStatsOpen(true)}
-            onRestoreArchive={branchState.branch === 'QCA4' ? () => void handleRestoreQca4Archive() : undefined}
           />
         ) : (
           <>
@@ -1023,13 +1282,67 @@ export function App() {
                 </div>
               )}
 
+              {/* Detected File Types (Phase 2) */}
+              {fileDetections.length > 0 && (
+                <div className="px-4 py-2 bg-[#F7F9FB] border-t border-[#EAEDED] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-medium text-[#565959]">
+                      {t('Detected:', 'النوع المكتشف:')}
+                    </span>
+                    {fileDetections.map((fd, idx) => (
+                      <span
+                        key={`${fd.name}-${idx}`}
+                        className={`inline-flex items-center gap-1.5 ${
+                          fd.kind === 'rejected'
+                            ? 'text-[#B12704]'
+                            : fd.kind === 'concession'
+                              ? 'text-[#067D62]'
+                              : 'text-[#232F3E]'
+                        }`}
+                      >
+                        <span className="truncate max-w-[180px]" title={fd.name} dir="ltr">
+                          {fd.name}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-white border-[#D7DDE2]">
+                          {fd.kind === 'concession'
+                            ? 'Concession'
+                            : fd.kind === 'outbound'
+                              ? 'Outbound'
+                              : t('Rejected', 'مرفوض')}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFileDetections([])}
+                    aria-label={t('Dismiss detected files', 'اخفي القائمة')}
+                    className="p-0.5 text-[#565959] hover:text-[#0F1111]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Warnings / Unknown Reasons (only when present) */}
-              {(warnings.length > 0 || unknownReasons.length > 0) && (
+              {(warnings.length > 0 || unknownReasons.length > 0 || (branchState.config.newReasons?.length ?? 0) > 0) && (
                 <div className="px-4 py-2 bg-[#FFF8EB] border-t border-[#F0D194] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7A4F01]">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     {warnings.map((w, i) => (
                       <span key={i}>{w}</span>
                     ))}
+                    {(branchState.config.newReasons?.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSettingsOpen(true)}
+                        className="underline font-medium hover:text-[#0F1111]"
+                      >
+                        {t(
+                          `${branchState.config.newReasons!.length} new reason(s) added disabled — review in Settings`,
+                          `${branchState.config.newReasons!.length} سبب جديد اتضافوا متعطلين — راجعهم في الإعدادات`,
+                        )}
+                      </button>
+                    )}
                     {unknownReasons.length > 0 && (
                       <button
                         type="button"
@@ -1038,7 +1351,7 @@ export function App() {
                       >
                         {t(
                           `${unknownReasons.length} new reason(s) found — review in Settings`,
-                          `${unknownReasons.length} سبب جديد — مراجعة في الإعدادات`,
+                          `لقينا ${unknownReasons.length} سبب جديد — راجعهم في الإعدادات`,
                         )}
                       </button>
                     )}
@@ -1047,7 +1360,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setWarnings([])}
-                      aria-label={t('Dismiss warnings', 'إغلاق التحذيرات')}
+                      aria-label={t('Dismiss warnings', 'اقفل التحذيرات')}
                       className="p-0.5 hover:opacity-75"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -1130,12 +1443,21 @@ export function App() {
               copyWithHeaders={branchState.config.copyWithHeaders}
               missingOnly={missingOnly}
               hasRawFiles={concCount > 0}
+              copyActor={copyActor}
+              canUseCloudCopy={
+                Boolean(firebaseUser && firebaseUser.emailVerified && canAccessActiveBranch)
+              }
               onChangeMissingOnly={setMissingOnly}
-              onNotifyCopy={(text) => showToast('success', text)}
+              onNotifyCopy={(text, kind = 'success') => showToast(kind, text)}
             />
           </>
         )}
       </main>
+
+      {/* Subtle Footer (outside tables/exporters — never included in copied or exported data) */}
+      <footer className="py-3 text-center text-[11px] text-[#7B8289] select-none">
+        Powered by Ahmed Al-Basel
+      </footer>
 
       {/* Modals */}
       <SettingsModal

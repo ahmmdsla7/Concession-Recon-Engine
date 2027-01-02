@@ -77,44 +77,9 @@ export function cleanProductTitle(raw: unknown): string {
 }
 
 /**
- * Converts compact JSON seed tuples [shipIso, orderId, asin, product, picker]
- * into ConcessionRow items for deduplicated import via mergeIntoStatsLedger.
- */
-export function parseSeedTuples(raw: unknown, branch: string): ConcessionRow[] {
-  if (!Array.isArray(raw)) return [];
-  const wh = normalizeBranchCode(branch);
-  const rows: ConcessionRow[] = [];
-
-  for (const item of raw) {
-    if (!Array.isArray(item) || item.length < 3) continue;
-    const shipIso = String(item[0] ?? '').trim();
-    const orderId = cleanId(item[1]);
-    const asin = cleanId(item[2]).toUpperCase();
-    const product = cleanProductTitle(item[3]);
-    const picker = String(item[4] ?? '').trim();
-    if (!shipIso || (!orderId && !asin)) continue;
-    rows.push({
-      fingerprint: `seed|${wh}|${shipIso}|${orderId}|${asin}`,
-      warehouseId: wh,
-      shipIso,
-      shipDay: formatDisplayDate(shipIso),
-      orderId,
-      asin,
-      product,
-      concessionReason: '',
-      picker,
-      quantity: '',
-      sourceFile: `${wh}_history_2026`,
-    });
-  }
-
-  return rows;
-}
-
-/**
- * Deterministic key so re-uploading the same concession file days later
- * never double-counts the same line, while distinct ASINs inside the same
- * order still count as separate concession lines.
+ * Deterministic key: branch + Order ID + ASIN (no date).
+ * Same Order ID with a different ASIN is NOT a duplicate.
+ * When the same branch+OrderID+ASIN appears with multiple dates, the earliest date is kept.
  */
 export function buildStatsDedupKey(
   row: Pick<ConcessionRow, 'warehouseId' | 'shipIso' | 'orderId' | 'asin' | 'fingerprint'>,
@@ -122,10 +87,9 @@ export function buildStatsDedupKey(
   const wh = normalizeBranchCode(row.warehouseId);
   const orderId = cleanId(row.orderId).toLowerCase();
   const asin = cleanId(row.asin).toUpperCase();
-  const shipIso = String(row.shipIso ?? '').trim();
 
   if (orderId && asin) {
-    return `${wh}|${orderId}|${asin}|${shipIso}`;
+    return `${wh}|${orderId}|${asin}`;
   }
   return `${wh}|fp:${row.fingerprint}`;
 }
@@ -217,6 +181,17 @@ export function mergeIntoStatsLedger(
     const current = byKey.get(key);
     if (current) {
       let didEnrich = false;
+      const incomingIso = String(row.shipIso ?? '').trim();
+      if (incomingIso && current.shipIso && incomingIso !== current.shipIso) {
+        dateConflicts++;
+        if (incomingIso < current.shipIso) {
+          current.shipIso = incomingIso;
+          didEnrich = true;
+        }
+      } else if (incomingIso && !current.shipIso) {
+        current.shipIso = incomingIso;
+        didEnrich = true;
+      }
       const incomingPicker = row.picker.trim();
       const incomingProduct = cleanProductTitle(row.product);
       const incomingReason = row.concessionReason.trim();
@@ -299,6 +274,67 @@ export function mergeIntoStatsLedger(
     enriched,
     dateConflicts,
     batchLog,
+  };
+}
+
+/**
+ * Safely merges legacy date-suffixed duplicates sharing the same branch+OrderID+ASIN key,
+ * keeping the earliest shipIso date and enriching empty picker/product/reason fields.
+ */
+export function consolidateStatsDuplicates(
+  existing: BranchStatsStore,
+  branch: string,
+): { store: BranchStatsStore; mergedCount: number } {
+  const wh = normalizeBranchCode(branch);
+  const byKey = new Map<string, StatsLedgerEntry>();
+  let mergedCount = 0;
+  let keyChanged = false;
+
+  for (const entry of existing.entries) {
+    const newKey = buildStatsDedupKey({
+      warehouseId: entry.warehouseId || wh,
+      shipIso: entry.shipIso,
+      orderId: entry.orderId,
+      asin: entry.asin,
+      fingerprint: entry.key,
+    });
+    if (newKey !== entry.key) keyChanged = true;
+
+    const prev = byKey.get(newKey);
+    if (!prev) {
+      byKey.set(newKey, { ...entry, key: newKey, warehouseId: normalizeBranchCode(entry.warehouseId || wh) });
+      continue;
+    }
+    mergedCount++;
+    const incIso = String(entry.shipIso ?? '').trim();
+    if (incIso && (!prev.shipIso || incIso < prev.shipIso)) {
+      prev.shipIso = incIso;
+    }
+    if (!prev.picker && entry.picker.trim()) prev.picker = entry.picker.trim();
+    if (!cleanProductTitle(prev.product) && cleanProductTitle(entry.product)) {
+      prev.product = cleanProductTitle(entry.product);
+    }
+    if (!prev.concessionReason && entry.concessionReason.trim()) {
+      prev.concessionReason = entry.concessionReason.trim();
+    }
+    if (entry.firstSeenAt && (!prev.firstSeenAt || entry.firstSeenAt < prev.firstSeenAt)) {
+      prev.firstSeenAt = entry.firstSeenAt;
+    }
+    if (!prev.batchId && entry.batchId) prev.batchId = entry.batchId;
+  }
+
+  if (mergedCount === 0 && !keyChanged) {
+    return { store: existing, mergedCount: 0 };
+  }
+
+  return {
+    store: {
+      ...existing,
+      entries: Array.from(byKey.values()),
+      duplicatesSkipped: existing.duplicatesSkipped + mergedCount,
+      updatedAt: new Date().toISOString(),
+    },
+    mergedCount,
   };
 }
 

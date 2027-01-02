@@ -100,7 +100,7 @@ export function processDailyData(
     }
 
     const normOrder = orderId.toLowerCase();
-    const dedupKey = config.dedupMode === 'order-asin' ? `${normOrder}|${asin}` : normOrder;
+    const dedupKey = `${normOrder}|${asin}`;
     if (seenOrders.has(dedupKey)) {
       dedupedOrders++;
       continue;

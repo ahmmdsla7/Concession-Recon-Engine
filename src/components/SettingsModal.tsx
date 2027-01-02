@@ -78,6 +78,11 @@ export function SettingsModal({
     [config.enabledReasons],
   );
 
+  const newReasonNormSet = useMemo(
+    () => new Set((config.newReasons ?? []).map(normalizeReason)),
+    [config.newReasons],
+  );
+
   const filteredReasons = useMemo(() => {
     const q = reasonQuery.trim().toLowerCase();
     const combined = [...ALL_REASONS, ...config.customReasons];
@@ -93,7 +98,8 @@ export function SettingsModal({
     const next = exists
       ? config.enabledReasons.filter((r) => normalizeReason(r) !== norm)
       : [...config.enabledReasons, reason];
-    onUpdateConfig({ ...config, enabledReasons: next });
+    const nextNew = (config.newReasons ?? []).filter((r) => normalizeReason(r) !== norm);
+    onUpdateConfig({ ...config, enabledReasons: next, newReasons: nextNew });
   }
 
   function addCustomReason(raw: string, enableImmediately = true) {
@@ -106,7 +112,13 @@ export function SettingsModal({
       enableImmediately && !enabledNormSet.has(norm)
         ? [...config.enabledReasons, trimmed]
         : config.enabledReasons;
-    onUpdateConfig({ ...config, customReasons: nextCustom, enabledReasons: nextEnabled });
+    const nextNew = (config.newReasons ?? []).filter((r) => normalizeReason(r) !== norm);
+    onUpdateConfig({
+      ...config,
+      customReasons: nextCustom,
+      enabledReasons: nextEnabled,
+      newReasons: nextNew,
+    });
     setNewReason('');
   }
 
@@ -116,6 +128,7 @@ export function SettingsModal({
       ...config,
       customReasons: config.customReasons.filter((r) => normalizeReason(r) !== norm),
       enabledReasons: config.enabledReasons.filter((r) => normalizeReason(r) !== norm),
+      newReasons: (config.newReasons ?? []).filter((r) => normalizeReason(r) !== norm),
     });
   }
 
@@ -151,7 +164,7 @@ export function SettingsModal({
   const tabs: { id: SettingsTab; label: string }[] = [
     { id: 'reasons', label: `${t('Reasons', 'الأسباب')} (${config.enabledReasons.length})` },
     { id: 'rules', label: t('Rules', 'القواعد') },
-    { id: 'data', label: t('Backup & Samples', 'نسخ احتياطي') },
+    { id: 'data', label: t('Backup & Samples', 'نسخة احتياطية') },
   ];
 
   return (
@@ -216,7 +229,7 @@ export function SettingsModal({
                   <div className="font-medium text-[#7A4F01]">
                     {t(
                       `${unknownReasons.length} new reason(s) found in imported data:`,
-                      `تم العثور على ${unknownReasons.length} سبب جديد في الملف:`,
+                      `لقينا ${unknownReasons.length} سبب جديد في الملف:`,
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -232,6 +245,24 @@ export function SettingsModal({
                       </button>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {(config.newReasons?.length ?? 0) > 0 && (
+                <div className="p-3 bg-[#FFF8EB] border border-[#F0D194] rounded text-xs flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-[#7A4F01]">
+                    {t(
+                      `${config.newReasons!.length} auto-detected new reason(s) added as disabled. Toggle any reason to review and enable it.`,
+                      `في ${config.newReasons!.length} سبب جديد اتضافوا متعطلين لوحدهم. راجعهم وشغّل اللي محتاجه.`,
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateConfig({ ...config, newReasons: [] })}
+                    className="h-6 px-2 bg-white border border-[#E5B85C] hover:bg-[#FFF4E0] text-[#0F1111] rounded font-medium whitespace-nowrap"
+                  >
+                    {t('Mark reviewed', 'تمام، اتراجعوا')}
+                  </button>
                 </div>
               )}
 
@@ -275,6 +306,7 @@ export function SettingsModal({
                   const checked = enabledNormSet.has(norm);
                   const isCore = CORE_REASON_SET.has(norm);
                   const isCustom = !ALL_REASONS.includes(reason);
+                  const isNew = newReasonNormSet.has(norm);
                   return (
                     <label
                       key={reason}
@@ -292,6 +324,11 @@ export function SettingsModal({
                         </span>
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
+                        {isNew && (
+                          <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-[#FFF4E0] border border-[#E5B85C] text-[#7A4F01] rounded">
+                            {t('New', 'جديد')}
+                          </span>
+                        )}
                         {isCore && <span className="text-[11px] text-[#565959]">{t('Core', 'أساسي')}</span>}
                         {isCustom && (
                           <button
@@ -300,7 +337,7 @@ export function SettingsModal({
                               e.preventDefault();
                               removeCustomReason(reason);
                             }}
-                            aria-label={t('Remove custom reason', 'حذف السبب المخصص')}
+                            aria-label={t('Remove custom reason', 'امسح السبب المضاف')}
                             className="text-[#888C8C] hover:text-[#B12704]"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -312,7 +349,7 @@ export function SettingsModal({
                 })}
                 {filteredReasons.length === 0 && (
                   <div className="py-6 text-center text-xs text-[#565959]">
-                    {t('No matching reasons.', 'لا توجد أسباب مطابقة.')}
+                    {t('No matching reasons.', 'مفيش أسباب مطابقة للبحث.')}
                   </div>
                 )}
               </div>
@@ -350,7 +387,7 @@ export function SettingsModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="space-y-1">
                   <span className="text-xs font-medium text-[#0F1111] block">
-                    {t('Pick offset (seconds)', 'طرح ثواني الـ Pick')}
+                    {t('Pick offset (seconds)', 'فرق ثواني السحب')}
                   </span>
                   <input
                     type="number"
@@ -366,13 +403,13 @@ export function SettingsModal({
                     className="w-full h-9 px-3 text-sm bg-white border border-[#D5D9D9] rounded tabular-nums focus:outline-none focus:border-[#E47911]"
                   />
                   <span className="text-[11px] text-[#565959] block">
-                    {t('Default: 10s (wraps midnight)', 'الافتراضي: 10 ثوانٍ')}
+                    {t('Default: 10s (wraps midnight)', 'الافتراضي: 10 ثواني (بيعدي نص الليل لوحده)')}
                   </span>
                 </label>
 
                 <label className="space-y-1">
                   <span className="text-xs font-medium text-[#0F1111] block">
-                    {t('Recent days limit', 'عدد الأيام الأخيرة')}
+                    {t('Recent days limit', 'عدد الأيام اللي بتظهر')}
                   </span>
                   <input
                     type="number"
@@ -397,10 +434,10 @@ export function SettingsModal({
                 <label className="flex items-center justify-between gap-3 cursor-pointer">
                   <div>
                     <div className="text-xs sm:text-sm font-medium text-[#0F1111]">
-                      {t('Sort newest first', 'الترتيب من الأحدث للأقدم')}
+                      {t('Sort newest first', 'رتّب من الجديد للقديم')}
                     </div>
                     <div className="text-[11px] text-[#565959]">
-                      {t('Default: oldest first (ascending)', 'الافتراضي: من الأقدم للأحدث')}
+                      {t('Default: oldest first (ascending)', 'الافتراضي: من القديم للجديد')}
                     </div>
                   </div>
                   <input
@@ -416,12 +453,12 @@ export function SettingsModal({
                 <label className="flex items-center justify-between gap-3 cursor-pointer">
                   <div>
                     <div className="text-xs sm:text-sm font-medium text-[#0F1111]">
-                      {t('Include headers when copying', 'تضمين العناوين عند النسخ')}
+                      {t('Include headers when copying', 'انسخ العناوين مع الجدول')}
                     </div>
                     <div className="text-[11px] text-[#565959]">
                       {t(
                         'Off by default for direct pasting into Google Sheets',
-                        'مغلق افتراضياً للصق المباشر في Google Sheets',
+                        'مقفول عشان تلصق على طول في Google Sheets',
                       )}
                     </div>
                   </div>
@@ -435,30 +472,12 @@ export function SettingsModal({
                   />
                 </label>
 
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
-                  <div>
-                    <div className="text-xs sm:text-sm font-medium text-[#0F1111]">
-                      {t('Keep multi-ASIN items per order', 'الاحتفاظ بأكثر من منتج لنفس الطلب')}
-                    </div>
-                    <div className="text-[11px] text-[#565959]">
-                      {t(
-                        'Matches Stats counts when one order has multiple conceded ASINs',
-                        'يطابق أعداد الإحصائيات عند وجود أكثر من ASIN في نفس الطلب',
-                      )}
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={config.dedupMode === 'order-asin'}
-                    onChange={(e) =>
-                      onUpdateConfig({
-                        ...config,
-                        dedupMode: e.target.checked ? 'order-asin' : 'order',
-                      })
-                    }
-                    className="w-4 h-4 accent-[#FF9900]"
-                  />
-                </label>
+                <div className="p-2.5 bg-[#F7F8F8] border border-[#EAEDED] rounded text-[11px] text-[#565959]">
+                  {t(
+                    'Deduplication rule: always Order ID + ASIN (same Order ID with a different ASIN is kept).',
+                    'قاعدة التكرار ثابتة: Order ID + ASIN. نفس الـ Order ID مع ASIN تاني مش بيتحسب مكرر.',
+                  )}
+                </div>
               </div>
 
               <div className="border-t border-[#EAEDED] pt-4 flex items-center justify-between">
@@ -468,7 +487,7 @@ export function SettingsModal({
                   className="h-8 px-3 text-xs font-medium bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] rounded inline-flex items-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  {t('Reset to Defaults', 'إعادة للافتراضي')}
+                  {t('Reset to Defaults', 'رجّع للافتراضي')}
                 </button>
               </div>
             </div>
@@ -483,7 +502,7 @@ export function SettingsModal({
                 <p className="text-xs text-[#565959]">
                   {t(
                     `Saves settings, raw rows (${branchState.rawConcession.rows.length} / ${branchState.rawOutbound.rows.length}), and outputs for ${branch}.`,
-                    `تحفظ الإعدادات والبيانات الخام (${branchState.rawConcession.rows.length} / ${branchState.rawOutbound.rows.length}) والنتائج للفرع ${branch}.`,
+                    `بتحفظ الإعدادات والملفات الخام (${branchState.rawConcession.rows.length} / ${branchState.rawOutbound.rows.length}) والنتايج لفرع ${branch}.`,
                   )}
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -493,7 +512,7 @@ export function SettingsModal({
                     className="h-8 px-3 text-xs font-medium bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] rounded inline-flex items-center gap-1.5"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    {t('Export JSON', 'تصدير JSON')}
+                    {t('Export JSON', 'نزّل JSON')}
                   </button>
                   <input
                     ref={fileRef}
@@ -508,7 +527,7 @@ export function SettingsModal({
                     className="h-8 px-3 text-xs font-medium bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] rounded inline-flex items-center gap-1.5"
                   >
                     <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                    {t('Import JSON', 'استيراد JSON')}
+                    {t('Import JSON', 'ارفع JSON')}
                   </button>
                 </div>
 
@@ -529,7 +548,7 @@ export function SettingsModal({
                         onClick={() => commitSnap('snapshot-branch')}
                         className="h-7 px-3 bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] font-semibold rounded disabled:opacity-60"
                       >
-                        {t('Restore to', 'استعادة إلى')} {pendingSnap.branch}
+                        {t('Restore to', 'رجّع لفرع')} {pendingSnap.branch}
                       </button>
                       {pendingSnap.branch !== branch && (
                         <button
@@ -538,7 +557,7 @@ export function SettingsModal({
                           onClick={() => commitSnap('active')}
                           className="h-7 px-3 bg-white border border-[#D5D9D9] hover:bg-[#F0F2F2] rounded disabled:opacity-60"
                         >
-                          {t('Load into', 'تحميل داخل')} {branch}
+                          {t('Load into', 'حمّل في')} {branch}
                         </button>
                       )}
                       <button
@@ -556,12 +575,12 @@ export function SettingsModal({
 
               <div className="border-t border-[#EAEDED] pt-4 space-y-2">
                 <div className="text-sm font-medium text-[#0F1111]">
-                  {t('Sample Excel Files', 'ملفات تجريبية')}
+                  {t('Sample Excel Files', 'ملفات تجربة')}
                 </div>
                 <p className="text-xs text-[#565959]">
                   {t(
                     `Download sample Concession and Outbound workbooks formatted for ${branch}.`,
-                    `تنزيل ملفات Concession و Outbound تجريبية للفرع ${branch}.`,
+                    `نزّل ملفات Concession و Outbound تجريبية جاهزة لفرع ${branch}.`,
                   )}
                 </p>
                 <button
@@ -570,7 +589,7 @@ export function SettingsModal({
                   className="h-8 px-3 text-xs font-medium bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] rounded inline-flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  {t('Download Samples', 'تنزيل ملفات تجريبية')}
+                  {t('Download Samples', 'نزّل ملفات تجربة')}
                 </button>
               </div>
             </div>

@@ -1,25 +1,24 @@
-# Security Specification — Concession Recon Engine
+# Security Specification — Phase 1 (Access Control & Shared Branches)
 
-## 1. Data Invariants
-1. **Strict Owner Isolation**: Every branch ledger, stats chunk, and upload log lives under `/users/{userId}/...` where `request.auth.uid == userId` and `request.auth.token.email_verified == true`.
-2. **Master Parent Sync**: Subcollection docs (`statsChunks`, `uploadLogs`) require parent `/users/{userId}/branches/{branchId}` to exist with matching `ownerId`.
-3. **Zero PII Stored**: No email addresses, phone numbers, or addresses are written to Firestore documents.
-4. **Immutable Ownership & Creation Time**: `ownerId`, `branchCode`, `createdAt`, `monthKey`, `chunkIndex`, and `batchId` cannot be mutated after creation.
-5. **Bounded Arrays & Strict Types**: `entries` in `statsChunks` is strictly capped at `<= 400` items with string-type validation on index 0; all string fields carry explicit `.size()` guards.
-6. **Terminal State Lock on Undo**: An `uploadLog` with `status == 'undone'` cannot be mutated back to `'active'` or altered further.
-7. **Server Timestamps Only**: `createdAt == request.time` on create and `updatedAt == request.time` on create/update.
-8. **Zero Shadow Fields**: `hasAll` + `hasOnly` enforced on create; `affectedKeys().hasOnly(...)` enforced on every update action branch.
+## Core Invariants
+1. **Default Deny**: Any unmatched path is denied read and write (`/{document=**}`).
+2. **Single Admin**: Only `ahmedsalahfarag62@gmail.com` with verified Google Sign-In (`email_verified == true`) can create, list, update, or delete `/members/{email}` or delete `/branches/{branchId}`.
+3. **Member Privacy (PII Isolation)**: A verified user can `get` only their own `/members/{email}` document (matching lowercase `request.auth.token.email`); they cannot list or inspect other members.
+4. **Branch-Scoped RBAC**: `/branches/{branchId}` and its subcollections (`statsChunks`, `uploadLogs`, `copyLog`) are readable/writable only by the admin or an active member whose `branches` array explicitly contains `branchId`.
+5. **Non-Destructive Legacy Migration**: `/users/{uid}/branches/**` is strictly read-only (`allow write: if false;`) for the owning verified user so original data cannot be modified or deleted during migration.
+6. **Terminal Lock on Logs**: `uploadLogs` must be created with `status == 'active'` and can only transition once to `status == 'undone'`.
+7. **Safe Copy Guard Undo**: `copyLog` entries may only be deleted by their own `copiedByUid`, or restored directly to their stored `previous` record by their own `copiedByUid`, preventing one user from erasing another teammate's copy history.
+8. **Parent Integrity & Bounded Lists**: Subcollection writes require parent `/branches/{branchId}` to exist. `members.branches.size() <= 50`, `statsChunks.entries.size() <= 400`, string fields length-bounded, IDs regex-validated.
 
-## 2. The "Dirty Dozen" Payloads (Expected: `PERMISSION_DENIED`)
-1. Unauthenticated read on `/users/uid1/branches/QCA4`.
-2. Verified user `uid2` creating `/users/uid1/branches/QCA4` (cross-user write).
-3. Unverified email user (`email_verified: false`) writing `/users/uid1/branches/QCA4`.
-4. Shadow field injection on branch create (`{ ..., isAdmin: true }`).
-5. Spoofed `ownerId` inside `statsChunks` (`ownerId: "uid2"` under `/users/uid1`).
-6. Oversized document ID (`branchId` > 128 chars or containing spaces/slashes).
-7. Unbounded `entries` array (`entries.size() == 401`) in `statsChunks`.
-8. Type poisoning in `entries` (`entries: [12345]`).
-9. Client-forged `createdAt` timestamp on `uploadLogs` create.
-10. Updating immutable `branchCode` or `ownerId` on an existing `BranchLedger`.
-11. Reactivating an already `undone` `uploadLog` (`status: 'undone' -> 'active'`).
-12. Creating an orphan `statsChunk` when parent `/users/{userId}/branches/{branchId}` does not exist.
+## Adversarial / Dirty Dozen Checks
+- Unauthenticated read/write to `members`, `branches`, `statsChunks`, `uploadLogs`, `copyLog` → **DENY**.
+- Unverified email (`email_verified == false`) matching admin email → **DENY**.
+- Active member of `QCA4` reading or writing `branches/QCD5` or `branches/QCD5/copyLog/*` → **DENY**.
+- Inactive member (`active == false`) of `QCA4` reading or writing `branches/QCA4` → **DENY**.
+- Regular member listing `/members` or reading `/members/other@example.com` → **DENY**.
+- Member writing to `/members/{ownEmail}` to self-activate or add branches → **DENY**.
+- Re-activating an `undone` uploadLog (`status: 'undone' -> 'active'`) → **DENY**.
+- Member deleting or overwriting another member's `copyLog` entry with forged `copiedByUid` → **DENY**.
+- Deleting or overwriting legacy `/users/{uid}/branches/...` documents → **DENY**.
+- Creating `statsChunks` with `entries.size() > 400` or shadow fields → **DENY**.
+- Blanket `list` on `/branches` by non-admin → **DENY**.

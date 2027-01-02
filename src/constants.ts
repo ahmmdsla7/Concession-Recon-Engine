@@ -112,6 +112,7 @@ export const READY_BUILDER_HEADERS = [
 
 export function normalizeBranchCode(raw: string): string {
   return String(raw ?? '')
+    .replace(/\uFEFF/g, '')
     .trim()
     .toUpperCase()
     .replace(/\s+/g, '');
@@ -149,10 +150,11 @@ export function createDefaultConfig(): BranchConfig {
     daysPickerLimit: CONFIG_DEFAULTS.DAYS_PICKER_LIMIT,
     enabledReasons: [...DEFAULT_ENABLED_REASONS],
     customReasons: [],
+    newReasons: [],
     selectedDaysMode: 'ALL',
     selectedDays: [],
     copyWithHeaders: false,
-    dedupMode: 'order',
+    dedupMode: 'order-asin',
     reasonsSchemaVersion: REASONS_SCHEMA_VERSION,
     copyHeadersDefaultVersion: COPY_HEADERS_DEFAULT_VERSION,
   };

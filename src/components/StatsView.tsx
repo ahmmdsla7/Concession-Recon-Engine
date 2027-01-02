@@ -29,6 +29,8 @@ import {
 } from '../lib/stats';
 import type { BranchStatsStore, ReconOutput, StatsLedgerEntry } from '../types';
 
+import type { AccessStatus } from '../lib/access';
+
 export interface CloudAuthInfo {
   uid: string;
   label: string;
@@ -39,6 +41,8 @@ interface StatsViewProps {
   statsStore: BranchStatsStore;
   latestOutput: ReconOutput | null;
   cloudUser: CloudAuthInfo | null;
+  accessStatus: AccessStatus;
+  canAccessBranch: boolean;
   cloudSyncing: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -47,7 +51,6 @@ interface StatsViewProps {
   onUndoBatch: (batchId: string) => void;
   onBack: () => void;
   onRequestClearStats: () => void;
-  onRestoreArchive?: () => void;
 }
 
 type DrilldownFilter =
@@ -60,6 +63,8 @@ export function StatsView({
   statsStore,
   latestOutput,
   cloudUser,
+  accessStatus,
+  canAccessBranch,
   cloudSyncing,
   onSignIn,
   onSignOut,
@@ -68,7 +73,6 @@ export function StatsView({
   onUndoBatch,
   onBack,
   onRequestClearStats,
-  onRestoreArchive,
 }: StatsViewProps) {
   const { lang, t } = useI18n();
   const [range, setRange] = useState<StatsRange>('all');
@@ -231,7 +235,7 @@ export function StatsView({
                 <p className="text-[11px] text-[#7A4F01]">
                   {t(
                     'Sample preview only — uploading real Concession files replaces this automatically.',
-                    'بيانات تجريبية — رفع ملفات Concession حقيقية يستبدلها تلقائياً.',
+                    'دي بيانات تجربة بس — أول ما ترفع ملفات Concession حقيقية هتتبدل لوحدها.',
                   )}
                 </p>
               )}
@@ -333,23 +337,38 @@ export function StatsView({
           <div className="flex flex-wrap items-center gap-2">
             {cloudUser ? (
               <>
-                <span className="inline-flex items-center gap-1.5 text-[#067D62] font-medium">
-                  <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{t('Cloud sync on', 'المزامنة السحابية مفعّلة')}</span>
-                </span>
-                <span className="text-[#7B8289] hidden sm:inline">· {cloudUser.label}</span>
-                <button
-                  type="button"
-                  disabled={cloudSyncing}
-                  onClick={onSyncNow}
-                  className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#F3F5F7] text-[#0F1111] font-medium inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`w-3 h-3 ${cloudSyncing ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span>{cloudSyncing ? t('Syncing...', 'جاري المزامنة...') : t('Sync', 'مزامنة')}</span>
-                </button>
+                {canAccessBranch ? (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 text-[#067D62] font-medium">
+                      <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t('Shared cloud sync on', 'المزامنة المشتركة شغالة')}</span>
+                    </span>
+                    <span className="text-[#7B8289] hidden sm:inline">· {cloudUser.label}</span>
+                    <button
+                      type="button"
+                      disabled={cloudSyncing}
+                      onClick={onSyncNow}
+                      className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#F3F5F7] text-[#0F1111] font-medium inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 ${cloudSyncing ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>{cloudSyncing ? t('Syncing...', 'بيزامن...') : t('Sync', 'مزامنة')}</span>
+                    </button>
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-[#B12704] font-medium">
+                    <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {accessStatus === 'no_access'
+                        ? t('No cloud access — local mode only', 'مفيش صلاحية للسحابة — شغال محلي بس')
+                        : accessStatus === 'unverified'
+                          ? t('Email not verified — local mode only', 'الإيميل مش متوثّق — شغال محلي بس')
+                          : t(`No access to branch ${branch} — local mode only`, `مفيش صلاحية لفرع ${branch} — شغال محلي بس`)}
+                    </span>
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={onSignOut}
@@ -364,7 +383,7 @@ export function StatsView({
               <>
                 <span className="inline-flex items-center gap-1.5 text-[#565959]">
                   <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{t('Saved locally on this browser', 'محفوظ محلياً على هذا المتصفح')}</span>
+                  <span>{t('Saved locally on this browser', 'متحفظ على المتصفح ده بس')}</span>
                 </span>
                 <button
                   type="button"
@@ -372,7 +391,7 @@ export function StatsView({
                   className="h-7 px-2.5 rounded bg-[#232F3E] hover:bg-[#131921] text-white font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <Cloud className="w-3 h-3 text-[#FF9900]" aria-hidden="true" />
-                  <span>{t('Sign in to sync', 'تسجيل الدخول للمزامنة')}</span>
+                  <span>{t('Sign in to sync', 'سجل دخول عشان تزامن')}</span>
                 </button>
               </>
             )}
@@ -382,7 +401,7 @@ export function StatsView({
                 className="text-[11px] text-[#92400E] tabular-nums"
                 title={t(
                   'Same Order ID + ASIN appeared with two different ship dates across uploads',
-                  'نفس الطلب والـ ASIN ظهرا بتاريخين مختلفين بين الملفات',
+                  'نفس الـ Order ID والـ ASIN ظهروا بتاريخين مختلفين بين الملفات — اتحفظ أقدم تاريخ',
                 )}
               >
                 · {dateConflicts} {t('date-shift pair(s)', 'طلب بتاريخ مختلف')}
@@ -461,12 +480,12 @@ export function StatsView({
             <BarChart3 className="w-5 h-5 text-[#565959]" aria-hidden="true" />
           </div>
           <h3 className="text-[15px] font-semibold text-[#0F1111] mb-1">
-            {t(`No stats recorded for ${branch} yet`, `لا توجد إحصائيات للفرع ${branch} بعد`)}
+            {t(`No stats recorded for ${branch} yet`, `لسه مفيش إحصائيات متسجلة لفرع ${branch}`)}
           </h3>
           <p className="text-xs sm:text-[13px] text-[#565959] max-w-md mx-auto">
             {t(
               'Every Concession file you upload (daily, weekly, or full month) is automatically added here without duplicates.',
-              'كل ملف Concession ترفعه (يومي أو أسبوعي أو شهري كامل) يُضاف هنا تلقائياً بدون أي تكرار.',
+              'أي ملف Concession هترفعه (يومي أو أسبوعي أو شهر كامل) بيتحفظ هنا لوحده من غير أي تكرار.',
             )}
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -478,17 +497,6 @@ export function StatsView({
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{t('Import history CSV', 'استيراد أرشيف CSV')}</span>
             </button>
-            {branch === 'QCA4' && onRestoreArchive && (
-              <button
-                type="button"
-                onClick={onRestoreArchive}
-                className="h-8 px-3.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
-              >
-                <span>
-                  {t('Restore QCA4 archive (May–Dec 2026)', 'استعادة أرشيف QCA4 (مايو–ديسمبر 2026)')}
-                </span>
-              </button>
-            )}
           </div>
         </section>
       ) : (
@@ -497,7 +505,7 @@ export function StatsView({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="card-surface rounded-lg p-4 hover:border-[#BFC8D1] transition-colors">
               <div className="text-xs font-medium text-[#565959] mb-1.5">
-                {t('Concession lines', 'إجمالي سطور الامتياز')}
+                {t('Concession lines', 'إجمالي سطور الـ Concession')}
               </div>
               <div className="text-[28px] leading-none font-semibold text-[#0F1111] tabular-nums tracking-tight">
                 {summary.totalLines.toLocaleString()}
@@ -542,7 +550,7 @@ export function StatsView({
 
             <div className="card-surface rounded-lg p-4 hover:border-[#BFC8D1] transition-colors">
               <div className="text-xs font-medium text-[#565959] mb-1.5">
-                {t('Days tracked', 'الأيام المسجلة')}
+                {t('Days tracked', 'الأيام المتسجلة')}
               </div>
               <div className="text-[28px] leading-none font-semibold text-[#0F1111] tabular-nums tracking-tight">
                 {summary.daysCovered.toLocaleString()}
@@ -566,7 +574,7 @@ export function StatsView({
                   <p className="text-[11px] text-[#6B7280]">
                     {t(
                       'All unique Concession lines tracked from your uploads — duplicates skipped automatically.',
-                      'جميع سطور الـ Concession الفريدة من ملفاتك المرفوعة مع تجاهل التكرار تلقائياً.',
+                      'كل سطور الـ Concession الفريدة من الملفات اللي رفعتها — المكرر بيتشال لوحده.',
                     )}
                   </p>
                 </div>
@@ -574,7 +582,7 @@ export function StatsView({
                   {statsStore.duplicatesSkipped > 0 && (
                     <span>
                       {statsStore.duplicatesSkipped.toLocaleString()}{' '}
-                      {t('duplicates skipped', 'مكرر تم تجاهله')}
+                      {t('duplicates skipped', 'مكرر اتشال')}
                     </span>
                   )}
                   {summary.matchRatePct !== null && (
@@ -699,7 +707,7 @@ export function StatsView({
                   {t('Top pickers', 'أكثر الـ Pickers')}
                 </h3>
                 <span className="text-[11px] text-[#6B7280]">
-                  {t('Click row for orders', 'اضغط لعرض الطلبات')}
+                  {t('Click row for orders', 'دوس عشان تشوف أمثلة')}
                 </span>
               </div>
 
@@ -786,7 +794,7 @@ export function StatsView({
                   {t('Top products', 'أكثر المنتجات')}
                 </h3>
                 <span className="text-[11px] text-[#6B7280]">
-                  {t('Click row for orders', 'اضغط لعرض الطلبات')}
+                  {t('Click row for orders', 'دوس عشان تشوف أمثلة')}
                 </span>
               </div>
 
@@ -857,8 +865,8 @@ export function StatsView({
                 <h3 className="text-sm font-semibold text-[#0F1111]">
                   {t('Breakdown by reason', 'التوزيع حسب السبب')}
                 </h3>
-                <span className="text-xs text-[#6B7280] tabular-nums">
-                  {summary.topReasons.length}
+                <span className="text-[11px] text-[#6B7280] tabular-nums">
+                  {t('Click any reason for sample rows', 'دوس على أي سبب عشان تشوف أمثلة')} · {summary.topReasons.length}
                 </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2.5">
@@ -924,7 +932,7 @@ export function StatsView({
                     </span>
                   )}
                   <span>
-                    {drilldownRows.length} {t('concession line(s)', 'سطر امتياز')}
+                    {drilldownRows.length} {t('sample row(s) from saved stats', 'مثال من الداتا المحفوظة')}
                   </span>
                   <span>· {activePeriodDisplay}</span>
                 </div>
@@ -932,7 +940,7 @@ export function StatsView({
               <button
                 type="button"
                 onClick={() => setDrilldown(null)}
-                aria-label={t('Close', 'إغلاق')}
+                aria-label={t('Close', 'اقفل')}
                 className="p-1 text-[#565959] hover:text-[#0F1111] rounded"
               >
                 <X className="w-4 h-4" />
@@ -952,38 +960,46 @@ export function StatsView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EFF2F4]">
-                  {drilldownRows.map((row) => (
-                    <tr key={row.key} className="hover:bg-[#F7F9FB]">
-                      <td className="px-3 py-2 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
-                        {formatDisplayDate(row.shipIso)}
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap font-mono" dir="ltr">
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyId(row.orderId)}
-                          title={t('Click to copy Order ID', 'اضغط لنسخ رقم الطلب')}
-                          className="inline-flex items-center gap-1 hover:text-[#007185]"
-                        >
-                          <span>{row.orderId || '—'}</span>
-                          {copiedId === row.orderId && (
-                            <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
-                          )}
-                        </button>
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                        {row.asin || '—'}
-                      </td>
-                      <td className="px-3 py-2 max-w-[240px] truncate text-[#0F1111]" title={row.product}>
-                        {row.product || '—'}
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap text-[#0F1111]" dir="ltr">
-                        {row.concessionReason || '—'}
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                        {row.picker || '—'}
+                  {drilldownRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-10 text-center text-xs text-[#565959]">
+                        {t('No saved rows found for this selection.', 'مفيش أمثلة متسجلة للاختيار ده.')}
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    drilldownRows.map((row) => (
+                      <tr key={row.key} className="hover:bg-[#F7F9FB]">
+                        <td className="px-3 py-2 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
+                          {formatDisplayDate(row.shipIso)}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap font-mono" dir="ltr">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyId(row.orderId)}
+                            title={t('Click to copy Order ID', 'دوس عشان تنسخ Order ID')}
+                            className="inline-flex items-center gap-1 hover:text-[#007185]"
+                          >
+                            <span>{row.orderId || '—'}</span>
+                            {copiedId === row.orderId && (
+                              <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
+                            )}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
+                          {row.asin || '—'}
+                        </td>
+                        <td className="px-3 py-2 max-w-[240px] truncate text-[#0F1111]" title={row.product}>
+                          {row.product || '—'}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap text-[#0F1111]" dir="ltr">
+                          {row.concessionReason || '—'}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
+                          {row.picker || '—'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1010,7 +1026,7 @@ export function StatsView({
                 <p className="text-xs text-[#565959]">
                   {t(
                     'Undo any mistaken upload to remove the lines it added.',
-                    'يمكنك التراجع عن أي رفعة خاطئة لحذف السطور التي أضافتها.',
+                    'تقدر تتراجع عن أي رفعة غلط وتمسح السطور اللي أضافتها.',
                   )}
                 </p>
               </div>

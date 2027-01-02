@@ -4,6 +4,7 @@ import type {
   ConcessionImportStats,
   ConcessionRow,
   DayOption,
+  FileDetectionEntry,
   FileKind,
   FilePayload,
   OutboundImportStats,
@@ -16,150 +17,41 @@ import {
   parseOutboundTimestamp,
 } from './dateUtils';
 
-export function classifyFileName(name: string): FileKind {
-  return name.toLowerCase().includes('concession') ? 'concession' : 'outbound';
+/** Strips UTF-8 BOM, collapses repeated whitespace, and lowercases for strict content matching. */
+export function normalizeContentText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/\uFEFF/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
-function scoreHeadersForKind(matrix: unknown[][]): { conc: number; out: number } {
-  let conc = 0;
-  let out = 0;
-  const limit = Math.min(matrix.length, 40);
-  for (let r = 0; r < limit; r++) {
-    const row = matrix[r];
-    if (!row) continue;
-    let rowConc = 0;
-    let rowOut = 0;
-    for (let c = 0; c < row.length; c++) {
-      const h = normalizeHeader(row[c]);
-      if (!h) continue;
-      if (
-        h === 'concession_reason' ||
-        h === 'conceded_order_id' ||
-        h === 'ship_day' ||
-        h === 'concession_date' ||
-        h === 'defect_reason' ||
-        h === 'return_reason'
-      ) {
-        rowConc += 3;
-      } else if (h === 'item_name' || h === 'picker_id') {
-        rowConc += 1;
-      }
-      if (
-        h === 'referenceidvalue' ||
-        h === 'reference_id_value' ||
-        h === 'referenceidtype' ||
-        h === 'reference_id_type' ||
-        h === 'locationid' ||
-        h === 'process' ||
-        h === 'process_name' ||
-        h === 'pick_location'
-      ) {
-        rowOut += 3;
-      } else if (h === 'timestamp' || h === 'event_timestamp') {
-        rowOut += 1;
-      }
-    }
-    if (rowConc > conc) conc = rowConc;
-    if (rowOut > out) out = rowOut;
-  }
-  return { conc, out };
+function normalizeHeaderClean(value: unknown): string {
+  return normalizeHeader(String(value ?? '').replace(/\uFEFF/g, ''));
 }
 
-/** Reads workbook once and classifies by actual column headers, falling back to filename. */
-export function classifyFilePayload(file: FilePayload): {
-  kind: FileKind;
-  method: 'headers' | 'filename';
-} {
-  try {
-    const wb = XLSX.read(file.buffer, {
-      type: 'array',
-      cellDates: false,
-      raw: true,
-      sheetRows: 45,
-    });
-    let bestConc = 0;
-    let bestOut = 0;
-    for (const name of wb.SheetNames) {
-      const ws = wb.Sheets[name];
-      if (!ws) continue;
-      const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
-        header: 1,
-        defval: '',
-        raw: true,
-        blankrows: false,
-      });
-      const score = scoreHeadersForKind(matrix);
-      if (score.conc > bestConc) bestConc = score.conc;
-      if (score.out > bestOut) bestOut = score.out;
-    }
-    if (bestConc >= 3 && bestConc > bestOut) return { kind: 'concession', method: 'headers' };
-    if (bestOut >= 3 && bestOut > bestConc) return { kind: 'outbound', method: 'headers' };
-  } catch {
-    // Fallback to filename classification below
-  }
-  return { kind: classifyFileName(file.name), method: 'filename' };
-}
-
-function readSheetMatrix(file: FilePayload, preferredKind?: FileKind): unknown[][] {
-  const wb = XLSX.read(file.buffer, {
-    type: 'array',
-    cellDates: false,
-    raw: true,
-    dense: false,
-  });
-  if (wb.SheetNames.length === 0) return [];
-  if (wb.SheetNames.length === 1) {
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    return ws
-      ? XLSX.utils.sheet_to_json<unknown[]>(ws, {
-          header: 1,
-          defval: '',
-          raw: true,
-          blankrows: false,
-        })
-      : [];
-  }
-
-  let bestMatrix: unknown[][] = [];
-  let bestScore = -1;
-  for (const sheetName of wb.SheetNames) {
-    const ws = wb.Sheets[sheetName];
-    if (!ws) continue;
-    const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
-      header: 1,
-      defval: '',
-      raw: true,
-      blankrows: false,
-    });
-    if (matrix.length <= 1) continue;
-    const hdrScore = scoreHeadersForKind(matrix);
-    const kindMatch =
-      preferredKind === 'concession'
-        ? hdrScore.conc * 100
-        : preferredKind === 'outbound'
-          ? hdrScore.out * 100
-          : Math.max(hdrScore.conc, hdrScore.out) * 100;
-    const totalScore = kindMatch + Math.min(matrix.length, 99);
-    if (totalScore > bestScore) {
-      bestScore = totalScore;
-      bestMatrix = matrix;
-    }
-  }
-  return bestMatrix;
-}
+const CONCESSION_MARKER = 'concessions raw data';
+const OUTBOUND_PICK_MARKER = 'outbound pick';
 
 function isRowBlank(row: unknown[] | undefined): boolean {
   if (!row || row.length === 0) return true;
   for (let i = 0; i < row.length; i++) {
     const v = row[i];
-    if (v !== null && v !== undefined && String(v).trim() !== '') return false;
+    if (v !== null && v !== undefined && String(v).replace(/\uFEFF/g, '').trim() !== '') {
+      return false;
+    }
   }
   return true;
 }
 
 function cellText(value: unknown): string {
   if (value === null || value === undefined) return '';
-  return String(value).replace(/\r?\n/g, ' ').replace(/\t/g, ' ').trim();
+  return String(value)
+    .replace(/\uFEFF/g, '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\t/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function findColIndex(normHeaders: string[], aliases: string[]): number {
@@ -174,19 +66,288 @@ function findColIndex(normHeaders: string[], aliases: string[]): number {
   return -1;
 }
 
-function locateConcessionHeaderRow(matrix: unknown[][]): number {
-  const scanLimit = Math.min(matrix.length, 40);
+const CONCESSION_WH_ALIASES = ['warehouse_id', 'warehouseid'];
+const CONCESSION_DATE_ALIASES = ['ship_day', 'ship_date', 'shipment_date', 'concession_date'];
+const CONCESSION_ORDER_ALIASES = ['conceded_order_id', 'order_id', 'orderid', 'customer_order_id'];
+const CONCESSION_ASIN_ALIASES = ['asin'];
+const CONCESSION_REASON_ALIASES = ['concession_reason', 'reason'];
+
+const OUTBOUND_WH_ALIASES = ['warehouseid', 'warehouse_id'];
+const OUTBOUND_PROC_ALIASES = ['process', 'process_name', 'process_path'];
+const OUTBOUND_TS_ALIASES = ['timestamp', 'pick_timestamp', 'event_timestamp'];
+const OUTBOUND_LOC_ALIASES = ['locationid', 'location', 'pick_location'];
+const OUTBOUND_ASIN_ALIASES = ['asin'];
+const OUTBOUND_REF_TYPE_ALIASES = ['referenceidtype', 'reference_id_type', 'referencetype'];
+const OUTBOUND_REF_VAL_ALIASES = ['referenceidvalue', 'reference_id_value', 'order_id', 'orderid'];
+
+function inspectConcessionSheet(sheetName: string, matrix: unknown[][]): {
+  matched: boolean;
+  headerIdx: number;
+  missing: string[];
+  hasMarker: boolean;
+} {
+  let hasMarker = normalizeContentText(sheetName).includes(CONCESSION_MARKER);
+  const markerScanLimit = Math.min(matrix.length, 15);
+  if (!hasMarker) {
+    for (let r = 0; r < markerScanLimit; r++) {
+      const row = matrix[r];
+      if (!row) continue;
+      for (let c = 0; c < row.length; c++) {
+        if (normalizeContentText(row[c]).includes(CONCESSION_MARKER)) {
+          hasMarker = true;
+          break;
+        }
+      }
+      if (hasMarker) break;
+    }
+  }
+
+  let bestHeaderIdx = -1;
+  let bestMissing: string[] = [
+    'warehouse_id',
+    'ship_day',
+    'conceded_order_id',
+    'asin',
+    'concession_reason',
+  ];
+  let bestFoundCount = -1;
+  const headerScanLimit = Math.min(matrix.length, 40);
+
+  for (let r = 0; r < headerScanLimit; r++) {
+    const row = matrix[r];
+    if (!row || isRowBlank(row)) continue;
+    const nh = row.map(normalizeHeaderClean);
+    const missing: string[] = [];
+    if (findColIndex(nh, CONCESSION_WH_ALIASES) === -1) missing.push('warehouse_id');
+    if (findColIndex(nh, CONCESSION_DATE_ALIASES) === -1) missing.push('ship_day');
+    if (findColIndex(nh, CONCESSION_ORDER_ALIASES) === -1) missing.push('conceded_order_id');
+    if (findColIndex(nh, CONCESSION_ASIN_ALIASES) === -1) missing.push('asin');
+    if (findColIndex(nh, CONCESSION_REASON_ALIASES) === -1) missing.push('concession_reason');
+
+    const foundCount = 5 - missing.length;
+    if (foundCount > bestFoundCount) {
+      bestFoundCount = foundCount;
+      bestMissing = missing;
+      bestHeaderIdx = r;
+    }
+    if (missing.length === 0) break;
+  }
+
+  const allMissing: string[] = [];
+  if (!hasMarker) allMissing.push('"Concessions Raw Data"');
+  allMissing.push(...bestMissing);
+
+  return {
+    matched: hasMarker && bestMissing.length === 0,
+    headerIdx: bestHeaderIdx === -1 ? 0 : bestHeaderIdx,
+    missing: allMissing,
+    hasMarker,
+  };
+}
+
+function inspectOutboundSheet(matrix: unknown[][]): {
+  matched: boolean;
+  headerIdx: number;
+  missing: string[];
+  hasProcessCol: boolean;
+  hasOutboundPickValue: boolean;
+} {
+  let bestHeaderIdx = -1;
+  let bestFoundCount = -1;
+  let bestMissing: string[] = [
+    'WarehouseId',
+    'Process',
+    'Timestamp',
+    'LocationId',
+    'ASIN',
+    'ReferenceIdType',
+    'ReferenceIdValue',
+  ];
+  let bestProcCol = -1;
+  const scanLimit = Math.min(matrix.length, 20);
+
   for (let r = 0; r < scanLimit; r++) {
     const row = matrix[r];
-    if (!row) continue;
-    for (let c = 0; c < row.length; c++) {
-      const nh = normalizeHeader(row[c]);
-      if (nh === 'warehouse_id' || nh === 'warehouseid') {
-        return r;
+    if (!row || isRowBlank(row)) continue;
+    const nh = row.map(normalizeHeaderClean);
+    const procCol = findColIndex(nh, OUTBOUND_PROC_ALIASES);
+    const missing: string[] = [];
+    if (findColIndex(nh, OUTBOUND_WH_ALIASES) === -1) missing.push('WarehouseId');
+    if (procCol === -1) missing.push('Process');
+    if (findColIndex(nh, OUTBOUND_TS_ALIASES) === -1) missing.push('Timestamp');
+    if (findColIndex(nh, OUTBOUND_LOC_ALIASES) === -1) missing.push('LocationId');
+    if (findColIndex(nh, OUTBOUND_ASIN_ALIASES) === -1) missing.push('ASIN');
+    if (findColIndex(nh, OUTBOUND_REF_TYPE_ALIASES) === -1) missing.push('ReferenceIdType');
+    if (findColIndex(nh, OUTBOUND_REF_VAL_ALIASES) === -1) missing.push('ReferenceIdValue');
+
+    const foundCount = 7 - missing.length;
+    if (foundCount > bestFoundCount) {
+      bestFoundCount = foundCount;
+      bestMissing = missing;
+      bestHeaderIdx = r;
+      bestProcCol = procCol;
+    }
+    if (missing.length === 0) break;
+  }
+
+  let hasOutboundPickValue = false;
+  if (bestProcCol !== -1 && bestHeaderIdx !== -1) {
+    const valueScanLimit = Math.min(matrix.length, bestHeaderIdx + 1000);
+    for (let r = bestHeaderIdx + 1; r < valueScanLimit; r++) {
+      const row = matrix[r];
+      if (!row || isRowBlank(row)) continue;
+      const procText = normalizeContentText(row[bestProcCol]).replace(/[_-]+/g, ' ');
+      if (procText.includes(OUTBOUND_PICK_MARKER)) {
+        hasOutboundPickValue = true;
+        break;
       }
     }
   }
-  return 0;
+
+  const allMissing: string[] = [...bestMissing];
+  if (bestProcCol !== -1 && !hasOutboundPickValue) {
+    allMissing.push('"Outbound Pick" values in Process');
+  }
+
+  return {
+    matched: bestMissing.length === 0 && hasOutboundPickValue,
+    headerIdx: bestHeaderIdx === -1 ? 0 : bestHeaderIdx,
+    missing: allMissing,
+    hasProcessCol: bestProcCol !== -1,
+    hasOutboundPickValue,
+  };
+}
+
+function readWorkbookSafe(buffer: ArrayBuffer): XLSX.WorkBook {
+  // Handle UTF-8 BOM gracefully for CSV text buffers
+  const view = new Uint8Array(buffer);
+  if (view.length >= 3 && view[0] === 0xef && view[1] === 0xbb && view[2] === 0xbf) {
+    const stripped = view.slice(3);
+    return XLSX.read(stripped, { type: 'array', cellDates: false, raw: true });
+  }
+  return XLSX.read(buffer, { type: 'array', cellDates: false, raw: true });
+}
+
+/**
+ * STRICT content-only file classification. Never inspects file names.
+ * - Concession: contains "Concessions Raw Data" in top rows or sheet name AND all required columns.
+ * - Outbound: has "Process" column containing "Outbound Pick" values AND all required columns.
+ * - Rejects files matching both types or neither, returning bilingual diagnostics.
+ */
+export function classifyFilePayload(file: FilePayload): FileDetectionEntry {
+  let wb: XLSX.WorkBook;
+  try {
+    wb = readWorkbookSafe(file.buffer);
+  } catch {
+    return {
+      name: file.name,
+      kind: 'rejected',
+      reasonEn: `Rejected "${file.name}": could not read spreadsheet file.`,
+      reasonAr: `تم رفض الملف "${file.name}": مش قادر أقرأ الملف (ممكن يكون تالف أو صيغة غير مدعومة).`,
+    };
+  }
+
+  if (wb.SheetNames.length === 0) {
+    return {
+      name: file.name,
+      kind: 'rejected',
+      reasonEn: `Rejected "${file.name}": file has no sheets.`,
+      reasonAr: `تم رفض الملف "${file.name}": الملف فاضي ومفيش فيه شيتات.`,
+    };
+  }
+
+  let matchedConc = false;
+  let matchedOut = false;
+  let bestConcMissing: string[] = [];
+  let bestOutMissing: string[] = [];
+  let concSignalCount = 0;
+  let outSignalCount = 0;
+
+  for (const sheetName of wb.SheetNames) {
+    const ws = wb.Sheets[sheetName];
+    if (!ws) continue;
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+      header: 1,
+      defval: '',
+      raw: true,
+      blankrows: false,
+    });
+    if (matrix.length === 0) continue;
+
+    const cCheck = inspectConcessionSheet(sheetName, matrix);
+    const oCheck = inspectOutboundSheet(matrix);
+
+    if (cCheck.matched) matchedConc = true;
+    if (oCheck.matched) matchedOut = true;
+
+    const cSignal = (cCheck.hasMarker ? 3 : 0) + (6 - cCheck.missing.length);
+    if (cSignal > concSignalCount) {
+      concSignalCount = cSignal;
+      bestConcMissing = cCheck.missing;
+    }
+
+    const oSignal = (oCheck.hasProcessCol ? 2 : 0) + (oCheck.hasOutboundPickValue ? 3 : 0) + (8 - oCheck.missing.length);
+    if (oSignal > outSignalCount) {
+      outSignalCount = oSignal;
+      bestOutMissing = oCheck.missing;
+    }
+  }
+
+  if (matchedConc && matchedOut) {
+    return {
+      name: file.name,
+      kind: 'rejected',
+      reasonEn: `Rejected "${file.name}": matches both Concession and Outbound signatures.`,
+      reasonAr: `تم رفض الملف "${file.name}": فيه علامات Concession و Outbound مع بعض، ارفع كل نوع في ملف لوحده.`,
+    };
+  }
+
+  if (matchedConc) {
+    return { name: file.name, kind: 'concession' };
+  }
+
+  if (matchedOut) {
+    return { name: file.name, kind: 'outbound' };
+  }
+
+  // Build clear missing diagnostics based on whichever type was closer
+  const likelyConc = concSignalCount >= outSignalCount;
+  const missing = likelyConc ? bestConcMissing : bestOutMissing;
+  const missingStr = missing.length > 0 ? missing.join(', ') : 'required columns';
+
+  return {
+    name: file.name,
+    kind: 'rejected',
+    missing,
+    reasonEn: `Rejected "${file.name}": not a valid Concession or Outbound file. Missing: ${missingStr}.`,
+    reasonAr: `تم رفض الملف "${file.name}": مش ملف Concession ولا Outbound سليم. الناقص: ${missingStr}.`,
+  };
+}
+
+function readSheetMatrixForKind(
+  file: FilePayload,
+  kind: FileKind,
+): { matrix: unknown[][]; headerIdx: number } {
+  const wb = readWorkbookSafe(file.buffer);
+  for (const sheetName of wb.SheetNames) {
+    const ws = wb.Sheets[sheetName];
+    if (!ws) continue;
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+      header: 1,
+      defval: '',
+      raw: true,
+      blankrows: false,
+    });
+    if (matrix.length === 0) continue;
+    if (kind === 'concession') {
+      const check = inspectConcessionSheet(sheetName, matrix);
+      if (check.matched) return { matrix, headerIdx: check.headerIdx };
+    } else {
+      const check = inspectOutboundSheet(matrix);
+      if (check.matched) return { matrix, headerIdx: check.headerIdx };
+    }
+  }
+  return { matrix: [], headerIdx: 0 };
 }
 
 function buildConcessionFingerprint(row: {
@@ -214,6 +375,8 @@ function buildConcessionFingerprint(row: {
 export interface ParseConcessionOutput {
   rows: ConcessionRow[];
   allBranchRows: ConcessionRow[];
+  statsByBranch: Record<string, ConcessionRow[]>;
+  detectedBranches: string[];
   stats: ConcessionImportStats;
   warnings: string[];
 }
@@ -240,52 +403,27 @@ export function parseConcessionFiles(
   }
 
   const candidates: Candidate[] = existingRows.map((row) => ({ row, isExisting: true }));
+  const statsByBranch: Record<string, ConcessionRow[]> = {};
+  const detectedBranchSet = new Set<string>();
   const sortedFiles = [...files].sort((a, b) => a.name.localeCompare(b.name));
 
   for (let fIdx = 0; fIdx < sortedFiles.length; fIdx++) {
     const file = sortedFiles[fIdx];
     onProgress?.(fIdx / Math.max(sortedFiles.length, 1), `Parsing Concession: ${file.name}`);
 
-    const matrix = readSheetMatrix(file, 'concession');
-    if (matrix.length <= 1) {
+    const { matrix, headerIdx } = readSheetMatrixForKind(file, 'concession');
+    if (matrix.length <= headerIdx + 1) {
       warnings.push(`File "${file.name}" is empty or contains no data rows.`);
       continue;
     }
 
-    const headerIdx = locateConcessionHeaderRow(matrix);
     const headerRow = matrix[headerIdx] ?? [];
-    const normHeaders = headerRow.map(normalizeHeader);
+    const normHeaders = headerRow.map(normalizeHeaderClean);
 
-    const colWh = findColIndex(normHeaders, [
-      'warehouse_id',
-      'warehouseid',
-      'warehouse',
-      'fulfillment_center_id',
-      'fc',
-      'wh',
-      'site',
-      'branch',
-    ]);
-    const colDate = findColIndex(normHeaders, [
-      'ship_day',
-      'date',
-      'ship_date',
-      'concession_date',
-      'order_date',
-      'day',
-    ]);
-    const colOrder = findColIndex(normHeaders, [
-      'conceded_order_id',
-      'order_id',
-      'referenceidvalue',
-      'referenceid',
-      'customer_order_id',
-      'amazon_order_id',
-      'orderid',
-      'order_number',
-      'order',
-    ]);
-    const colAsin = findColIndex(normHeaders, ['asin', 'item_asin', 'fnsku', 'sku']);
+    const colWh = findColIndex(normHeaders, CONCESSION_WH_ALIASES);
+    const colDate = findColIndex(normHeaders, CONCESSION_DATE_ALIASES);
+    const colOrder = findColIndex(normHeaders, CONCESSION_ORDER_ALIASES);
+    const colAsin = findColIndex(normHeaders, CONCESSION_ASIN_ALIASES);
     const colProduct = findColIndex(normHeaders, [
       'item_name',
       'product',
@@ -295,14 +433,7 @@ export function parseConcessionFiles(
       'title',
       'description',
     ]);
-    const colReason = findColIndex(normHeaders, [
-      'concession_reason',
-      'reason',
-      'reason_code',
-      'defect_reason',
-      'return_reason',
-      'concession_reason_desc',
-    ]);
+    const colReason = findColIndex(normHeaders, CONCESSION_REASON_ALIASES);
     const colPicker = findColIndex(normHeaders, [
       'picker_id',
       'picker',
@@ -321,11 +452,6 @@ export function parseConcessionFiles(
       'units',
     ]);
 
-    if (colOrder === -1 || colDate === -1) {
-      warnings.push(
-        `File "${file.name}" may be missing required columns (Order ID or ship_day). Used header row #${headerIdx + 1}.`,
-      );
-    }
     if (colWh === -1) {
       missingWarehouseCol = true;
       warnings.push(
@@ -344,10 +470,7 @@ export function parseConcessionFiles(
 
       const rawWh = colWh !== -1 ? cleanId(row[colWh]) : targetWh;
       const whNorm = normalizeBranchCode(rawWh);
-      if (colWh !== -1 && whNorm !== targetWh) {
-        skippedWh++;
-        continue;
-      }
+      if (!whNorm) continue;
 
       const rawDate = colDate !== -1 ? row[colDate] : '';
       const shipIso = parseConcessionIsoDate(rawDate, fileDateOrder);
@@ -364,7 +487,7 @@ export function parseConcessionFiles(
       const quantity = colQty !== -1 ? cellText(row[colQty]) : '';
 
       const fingerprint = buildConcessionFingerprint({
-        warehouseId: whNorm || targetWh,
+        warehouseId: whNorm,
         shipIso,
         orderId,
         asin,
@@ -374,26 +497,39 @@ export function parseConcessionFiles(
         quantity,
       });
 
+      const concessionRow: ConcessionRow = {
+        fingerprint,
+        warehouseId: whNorm,
+        shipIso,
+        shipDay: formatDisplayDate(shipIso),
+        orderId,
+        asin,
+        product,
+        concessionReason,
+        picker,
+        quantity,
+        sourceFile: file.name,
+      };
+
+      // Route EVERY valid row to its own branch's stats bucket (never mix branches)
+      detectedBranchSet.add(whNorm);
+      if (!statsByBranch[whNorm]) statsByBranch[whNorm] = [];
+      statsByBranch[whNorm].push(concessionRow);
+
+      // Working Recon candidates still use the active selected branch only
+      if (colWh !== -1 && whNorm !== targetWh) {
+        skippedWh++;
+        continue;
+      }
+
       candidates.push({
         isExisting: false,
-        row: {
-          fingerprint,
-          warehouseId: whNorm || targetWh,
-          shipIso,
-          shipDay: formatDisplayDate(shipIso),
-          orderId,
-          asin,
-          product,
-          concessionReason,
-          picker,
-          quantity,
-          sourceFile: file.name,
-        },
+        row: concessionRow,
       });
     }
   }
 
-  // Keep only the last N distinct ISO dates (DAYS_PICKER_LIMIT = 7)
+  // Keep only the last N distinct ISO dates (DAYS_PICKER_LIMIT = 7) for working Recon
   const distinctDates = Array.from(new Set(candidates.map((c) => c.row.shipIso))).sort((a, b) =>
     b.localeCompare(a),
   );
@@ -417,8 +553,8 @@ export function parseConcessionFiles(
     if (!c.isExisting) newlyKept++;
   }
 
-  // All valid newly imported rows for this branch (uncapped, used for lifetime/monthly Stats ledger)
-  const allBranchRows = candidates.filter((c) => !c.isExisting).map((c) => c.row);
+  // Uncapped rows for the active branch
+  const allBranchRows = statsByBranch[targetWh] ?? [];
 
   if (skippedInvalidDate > 0) {
     warnings.push(
@@ -429,6 +565,8 @@ export function parseConcessionFiles(
   return {
     rows: keptRows,
     allBranchRows,
+    statsByBranch,
+    detectedBranches: Array.from(detectedBranchSet).sort((a, b) => a.localeCompare(b)),
     stats: {
       kept: newlyKept,
       skippedWh,
@@ -444,7 +582,7 @@ export function parseConcessionFiles(
 
 function isRepeatedHeaderRow(row: unknown[], normHeaderSignature: string): boolean {
   if (!normHeaderSignature) return false;
-  const sig = row.map(normalizeHeader).join('|');
+  const sig = row.map(normalizeHeaderClean).join('|');
   return sig === normHeaderSignature;
 }
 
@@ -473,7 +611,7 @@ export function parseOutboundFiles(
 
   const sortedFiles = [...files].sort((a, b) => a.name.localeCompare(b.name));
   let canonicalHeaders = [...existingCanonicalHeaders];
-  let canonicalNorm = canonicalHeaders.map(normalizeHeader);
+  let canonicalNorm = canonicalHeaders.map(normalizeHeaderClean);
 
   const seenKeys = new Set<string>(existingRows.map((r) => r.dedupKey));
   const keptRows: OutboundRow[] = [...existingRows];
@@ -482,15 +620,15 @@ export function parseOutboundFiles(
     const file = sortedFiles[fIdx];
     onProgress?.(fIdx / Math.max(sortedFiles.length, 1), `Parsing Outbound: ${file.name}`);
 
-    const matrix = readSheetMatrix(file, 'outbound');
-    if (matrix.length <= 1) {
+    const { matrix, headerIdx } = readSheetMatrixForKind(file, 'outbound');
+    if (matrix.length <= headerIdx + 1) {
       warnings.push(`File "${file.name}" is empty or contains no data rows.`);
       continue;
     }
 
-    const fileHeaderRow = matrix[0] ?? [];
+    const fileHeaderRow = matrix[headerIdx] ?? [];
     const fileHeaders = fileHeaderRow.map((h) => cellText(h));
-    const fileNormHeaders = fileHeaders.map(normalizeHeader);
+    const fileNormHeaders = fileHeaders.map(normalizeHeaderClean);
     const fileHeaderSig = fileNormHeaders.join('|');
 
     if (canonicalHeaders.length === 0) {
@@ -500,69 +638,13 @@ export function parseOutboundFiles(
 
     const canonicalHeaderSig = canonicalNorm.join('|');
 
-    // Resolve column indexes per file using aliases so slightly different Outbound files align cleanly
-    const colWh = findColIndex(fileNormHeaders, [
-      'warehouseid',
-      'warehouse_id',
-      'warehouse',
-      'fulfillment_center_id',
-      'fc',
-      'wh',
-      'site',
-      'facility',
-    ]);
-    const colProcess = findColIndex(fileNormHeaders, [
-      'process',
-      'process_name',
-      'process_path',
-      'activity',
-      'operation',
-    ]);
-    const colTs = findColIndex(fileNormHeaders, [
-      'timestamp',
-      'pick_timestamp',
-      'event_timestamp',
-      'pick_time',
-      'date_time',
-      'datetime',
-      'created_at',
-      'transaction_date',
-      'time',
-      'date',
-    ]);
-    const colLoc = findColIndex(fileNormHeaders, [
-      'locationid',
-      'location',
-      'pick_location',
-      'source_location',
-      'from_location',
-      'bin_id',
-      'bin',
-      'scannable_id',
-      'aisle',
-    ]);
-    const colAsin = findColIndex(fileNormHeaders, ['asin', 'item_asin', 'fnsku', 'sku', 'product_id']);
-    const colRefType = findColIndex(fileNormHeaders, [
-      'referenceidtype',
-      'referencetype',
-      'reference_type',
-      'reference_id_type',
-      'ref_id_type',
-      'ref_type',
-    ]);
-    const colRefVal = findColIndex(fileNormHeaders, [
-      'referenceidvalue',
-      'referenceid',
-      'order_id',
-      'conceded_order_id',
-      'reference_id_value',
-      'ref_id_value',
-      'ref_value',
-      'reference_value',
-      'reference_id',
-      'customer_order_id',
-      'orderid',
-    ]);
+    const colWh = findColIndex(fileNormHeaders, OUTBOUND_WH_ALIASES);
+    const colProcess = findColIndex(fileNormHeaders, OUTBOUND_PROC_ALIASES);
+    const colTs = findColIndex(fileNormHeaders, OUTBOUND_TS_ALIASES);
+    const colLoc = findColIndex(fileNormHeaders, OUTBOUND_LOC_ALIASES);
+    const colAsin = findColIndex(fileNormHeaders, OUTBOUND_ASIN_ALIASES);
+    const colRefType = findColIndex(fileNormHeaders, OUTBOUND_REF_TYPE_ALIASES);
+    const colRefVal = findColIndex(fileNormHeaders, OUTBOUND_REF_VAL_ALIASES);
     const colPicker = findColIndex(fileNormHeaders, [
       'picker',
       'employee_id',
@@ -586,19 +668,15 @@ export function parseOutboundFiles(
       'amount',
     ]);
 
-    if (colTs === -1 || colRefVal === -1) {
-      warnings.push(
-        `File "${file.name}" may be missing timestamp or referenceIdValue columns.`,
-      );
-    }
     if (colWh === -1) {
       missingWarehouseCol = true;
       warnings.push(
-        `File "${file.name}" has no warehouseId column — all rows were assigned to active branch ${targetWh}.`,
+        `File "${file.name}" has no WarehouseId column — all rows were assigned to active branch ${targetWh}.`,
       );
     }
 
-    const fileTsSamples = colTs !== -1 ? matrix.slice(1, 501).map((r) => r?.[colTs]) : [];
+    const fileTsSamples =
+      colTs !== -1 ? matrix.slice(headerIdx + 1, headerIdx + 501).map((r) => r?.[colTs]) : [];
     const fileDateOrder = detectDateOrder(fileTsSamples);
     if (fileDateOrder === 'DMY') detectedDateOrder = 'DMY';
 
@@ -607,10 +685,10 @@ export function parseOutboundFiles(
       return rawRow[colIdx];
     };
 
-    for (let r = 1; r < matrix.length; r++) {
+    for (let r = headerIdx + 1; r < matrix.length; r++) {
       const rawRow = matrix[r];
       if (isRowBlank(rawRow)) continue;
-      const firstCellNorm = normalizeHeader(rawRow[0]);
+      const firstCellNorm = normalizeHeaderClean(rawRow[0]);
       if (
         firstCellNorm === 'warehouseid' ||
         firstCellNorm === 'warehouse_id' ||
@@ -628,7 +706,9 @@ export function parseOutboundFiles(
       }
 
       const process = colProcess !== -1 ? cellText(readCol(rawRow, colProcess)) : '';
-      if (colProcess !== -1 && process !== '' && !process.toLowerCase().includes('outbound')) {
+      const procClean = normalizeContentText(process).replace(/[_-]+/g, ' ');
+      // Process ONLY Outbound Pick rows
+      if (!procClean.includes(OUTBOUND_PICK_MARKER)) {
         skippedProc++;
         continue;
       }
@@ -645,8 +725,6 @@ export function parseOutboundFiles(
         colOutboundExplicit !== -1 ? cellText(readCol(rawRow, colOutboundExplicit)) : '';
       const quantity = cellText(readCol(rawRow, colQty));
 
-      // Composite key matching ImportDialog.html:
-      // warehouse|timestamp(0..19)|location(upper)|asin(upper)|referenceIdValue(lower)
       const dedupKey = [
         whNorm || targetWh,
         timestamp.slice(0, 19),

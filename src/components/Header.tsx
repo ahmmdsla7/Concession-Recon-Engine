@@ -1,14 +1,15 @@
-import { BarChart3, Building2, Check, ChevronDown, Globe, Plus } from 'lucide-react';
+import { BarChart3, Building2, Check, ChevronDown, Globe, Plus, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { normalizeBranchCode } from '../constants';
 import { useI18n } from '../i18n';
 
-export type AppView = 'workspace' | 'stats';
+export type AppView = 'workspace' | 'stats' | 'access';
 
 interface HeaderProps {
   branches: string[];
   activeBranch: string;
   activeView: AppView;
+  isAdmin: boolean;
   onChangeView: (view: AppView) => void;
   onSelectBranch: (code: string) => void;
   onAddBranch: (code: string) => string | null;
@@ -19,6 +20,7 @@ export function Header({
   branches,
   activeBranch,
   activeView,
+  isAdmin,
   onChangeView,
   onSelectBranch,
   onAddBranch,
@@ -51,7 +53,7 @@ export function Header({
     e.preventDefault();
     const cleaned = normalizeBranchCode(newBranch);
     if (!cleaned || cleaned.length < 2 || cleaned.length > 10 || !/^[A-Z0-9-]+$/.test(cleaned)) {
-      setBranchError(t('Use 2–10 letters/numbers (e.g. QCA5)', 'أدخل رمزاً من 2-10 أحرف/أرقام'));
+      setBranchError(t('Use 2–10 letters/numbers (e.g. QCA5)', 'اكتب كود من 2 لـ 10 حروف أو أرقام (زي QCA5)'));
       return;
     }
     const err = onAddBranch(cleaned);
@@ -65,6 +67,7 @@ export function Header({
   }
 
   const isStats = activeView === 'stats';
+  const isAccess = activeView === 'access';
 
   return (
     <header className="sticky top-0 z-30 h-14 bg-[#131921] text-white border-b border-[#263241]">
@@ -85,13 +88,32 @@ export function Header({
               <rect x="5.5" y="11" width="8.5" height="2" rx="1" fill="#CBD5E1" />
             </svg>
           </div>
-          <span className="text-[15px] font-semibold tracking-tight text-white truncate whitespace-nowrap">
-            {t('Concession Recon Engine', 'محرك مطابقة الامتيازات')}
+          <span className="text-[15px] font-semibold tracking-tight text-white truncate whitespace-nowrap" dir="ltr">
+            Concession Recon Engine
           </span>
         </button>
 
-        {/* Right Controls: Stats + Branch + Language */}
+        {/* Right Controls: Access (admin) + Stats + Branch + Language */}
         <div className="flex items-center gap-2 shrink-0">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onChangeView(isAccess ? 'workspace' : 'access')}
+              aria-pressed={isAccess}
+              className={`h-8 px-3 rounded-md border text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                isAccess
+                  ? 'bg-[#FF9900] border-[#FF9900] text-[#0F1111] font-semibold hover:bg-[#FEBD69]'
+                  : 'bg-[#232F3E] border-[#3A4A5C] text-white hover:bg-[#2E3D4F]'
+              }`}
+            >
+              <ShieldCheck
+                className={`w-3.5 h-3.5 shrink-0 ${isAccess ? 'text-[#0F1111]' : 'text-[#FF9900]'}`}
+                aria-hidden="true"
+              />
+              <span>{t('Access', 'الصلاحيات')}</span>
+            </button>
+          )}
+
           {/* Stats Toggle Button (right next to Branch switcher) */}
           <button
             type="button"
@@ -175,13 +197,13 @@ export function Header({
                         setNewBranch(e.target.value);
                         if (branchError) setBranchError(null);
                       }}
-                      placeholder={t('Add branch (e.g. QCA5)', 'فرع جديد (مثل QCA5)')}
+                      placeholder={t('Add branch (e.g. QCA5)', 'فرع جديد (زي QCA5)')}
                       className="flex-1 min-w-0 h-8 px-2.5 text-xs bg-white border border-[#D7DDE2] rounded-md font-mono uppercase focus:outline-none focus:border-[#E47911]"
                       dir="ltr"
                     />
                     <button
                       type="submit"
-                      aria-label={t('Add branch', 'إضافة فرع')}
+                      aria-label={t('Add branch', 'ضيف فرع')}
                       className="h-8 w-8 shrink-0 rounded-md bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] inline-flex items-center justify-center transition-colors"
                     >
                       <Plus className="w-4 h-4" aria-hidden="true" />

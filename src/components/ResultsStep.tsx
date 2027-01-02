@@ -10,11 +10,20 @@ import {
   Download,
   FileSpreadsheet,
   Search,
+  Undo2,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { READY_BUILDER_HEADERS, READY_VALIDATION_HEADERS } from '../constants';
 import { useI18n } from '../i18n';
+import {
+  claimCopyWithTransaction,
+  makeCopyRowKey,
+  preloadCopyLog,
+  undoLastCopy,
+  type CopyActor,
+  type CopyUndoBatch,
+} from '../lib/copyGuard';
 import { extractOutboundDateOnly, formatDisplayDate } from '../lib/dateUtils';
 import {
   builderToMatrix,
@@ -25,7 +34,14 @@ import {
   matrixToTsv,
   validationToMatrix,
 } from '../lib/exporter';
-import type { OutputTab, ReadyBuilderRow, ReadyValidationRow, ReconOutput } from '../types';
+import type {
+  CopyGuardRecord,
+  OutputTab,
+  ReadyBuilderRow,
+  ReadyValidationRow,
+  ReconOutput,
+} from '../types';
+import { CopyGuardModal, type DuplicateItem } from './CopyGuardModal';
 
 interface ResultsStepProps {
   branch: string;
@@ -33,8 +49,10 @@ interface ResultsStepProps {
   copyWithHeaders: boolean;
   missingOnly: boolean;
   hasRawFiles: boolean;
+  copyActor: CopyActor;
+  canUseCloudCopy: boolean;
   onChangeMissingOnly: (val: boolean) => void;
-  onNotifyCopy: (text: string) => void;
+  onNotifyCopy: (text: string, kind?: 'success' | 'error') => void;
 }
 
 type SortKey =
@@ -121,6 +139,8 @@ export function ResultsStep({
   copyWithHeaders,
   missingOnly,
   hasRawFiles,
+  copyActor,
+  canUseCloudCopy,
   onChangeMissingOnly,
   onNotifyCopy,
 }: ResultsStepProps) {
@@ -134,7 +154,29 @@ export function ResultsStep({
   const [copiedCount, setCopiedCount] = useState<number | null>(null);
   const [copiedCellKey, setCopiedCellKey] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [copyLog, setCopyLog] = useState<Map<string, CopyGuardRecord>>(() => new Map());
+  const [copyOffline, setCopyOffline] = useState(!canUseCloudCopy);
+  const [copyModalOpen, setCopyModalOpen] = useState(false);
+  const [copyModalDuplicates, setCopyModalDuplicates] = useState<DuplicateItem[]>([]);
+  const [copyModalNewKeys, setCopyModalNewKeys] = useState<Set<string>>(() => new Set());
+  const [lastUndoBatch, setLastUndoBatch] = useState<CopyUndoBatch | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [copyConflictWarning, setCopyConflictWarning] = useState<string | null>(null);
   const exportRef = useRef<HTMLDivElement>(null);
+
+  // Preload 7-day copy guard log before clicks so clipboard writes stay inside user gesture
+  useEffect(() => {
+    let cancelled = false;
+    void preloadCopyLog(branch, activeTab, canUseCloudCopy).then((res) => {
+      if (!cancelled) {
+        setCopyLog(res.records);
+        setCopyOffline(res.offlineMode);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [branch, activeTab, canUseCloudCopy, output]);
 
   useEffect(() => {
     setPage(1);
@@ -142,11 +184,13 @@ export function ResultsStep({
 
   useEffect(() => {
     setSort(null);
+    setCopyModalOpen(false);
   }, [activeTab]);
 
   useEffect(() => {
     setPickerFilter('ALL');
     setMismatchOnly(false);
+    setCopyConflictWarning(null);
   }, [output]);
 
   useEffect(() => {
@@ -231,32 +275,149 @@ export function ResultsStep({
   const pageValidation = filteredValidation.slice(startIdx, startIdx + PAGE_SIZE);
   const pageBuilder = filteredBuilder.slice(startIdx, startIdx + PAGE_SIZE);
 
-  const handleCopy = useCallback(async () => {
-    if (!output || activeCount === 0) return;
-    const matrix =
-      activeTab === 'validation'
-        ? validationToMatrix(filteredValidation, copyWithHeaders)
-        : builderToMatrix(filteredBuilder, copyWithHeaders);
-    const ok = await copyTextToClipboard(matrixToTsv(matrix));
-    if (ok) {
-      setCopiedCount(activeCount);
+  const executeCopyRows = useCallback(
+    async (includeKeys: Set<string> | null, expectedNewKeys: Set<string>) => {
+      if (!output) return;
+      const targetValidation =
+        includeKeys === null
+          ? filteredValidation
+          : filteredValidation.filter((r) => includeKeys.has(makeCopyRowKey(r.orderId, r.asin)));
+      const targetBuilder =
+        includeKeys === null
+          ? filteredBuilder
+          : filteredBuilder.filter((r) => includeKeys.has(makeCopyRowKey(r.orderId, r.asin)));
+      const targetCount = activeTab === 'validation' ? targetValidation.length : targetBuilder.length;
+      if (targetCount === 0) return;
+
+      const matrix =
+        activeTab === 'validation'
+          ? validationToMatrix(targetValidation, copyWithHeaders)
+          : builderToMatrix(targetBuilder, copyWithHeaders);
+
+      // Write clipboard directly from user gesture before awaiting Firestore transactions
+      const ok = await copyTextToClipboard(matrixToTsv(matrix));
+      if (!ok) {
+        onNotifyCopy(t('Could not write to clipboard.', 'مقدرش أنسخ للحافظة.'), 'error');
+        return;
+      }
+
+      setCopyModalOpen(false);
+      setCopiedCount(targetCount);
       setTimeout(() => setCopiedCount(null), 1800);
-      onNotifyCopy(
-        copyWithHeaders
-          ? t(`Copied ${activeCount} rows with headers.`, `تم نسخ ${activeCount} صف مع العناوين.`)
-          : t(`Copied ${activeCount} rows.`, `تم نسخ ${activeCount} صف.`),
-      );
+
+      const rowRefs = (activeTab === 'validation' ? targetValidation : targetBuilder).map((r) => ({
+        orderId: r.orderId,
+        asin: r.asin,
+      }));
+
+      const txRes = await claimCopyWithTransaction({
+        branch,
+        listType: activeTab,
+        rows: rowRefs,
+        expectedNewKeys,
+        actor: copyActor,
+        cloudAllowed: canUseCloudCopy,
+      });
+
+      setCopyLog(txRes.records);
+      setCopyOffline(txRes.offlineMode);
+      setLastUndoBatch(txRes.undoBatch);
+
+      if (txRes.conflicts.length > 0) {
+        const who = Array.from(
+          new Set(txRes.conflicts.map((c) => c.copiedByName || c.copiedByEmail || 'teammate')),
+        ).join(', ');
+        setCopyConflictWarning(
+          t(
+            `Heads up: ${txRes.conflicts.length} row(s) were just claimed by ${who} while copying.`,
+            `خلي بالك: في ${txRes.conflicts.length} صف اتنسخوا لسه حالا عن طريق ${who}.`,
+          ),
+        );
+        onNotifyCopy(
+          t(
+            `Copied ${targetCount} rows (${txRes.conflicts.length} claimed meanwhile by ${who}).`,
+            `اتنسخ ${targetCount} صف (${txRes.conflicts.length} اتنسخوا في نفس الوقت عن طريق ${who}).`,
+          ),
+          'error',
+        );
+      } else {
+        setCopyConflictWarning(null);
+        const offlineNote = txRes.offlineMode
+          ? t(' (local only — teammates not checked)', ' (على جهازك بس — مراجعناش زمايلك)')
+          : '';
+        onNotifyCopy(
+          copyWithHeaders
+            ? t(
+                `Copied ${targetCount} rows with headers${offlineNote}.`,
+                `اتنسخ ${targetCount} صف بالعناوين${offlineNote}.`,
+              )
+            : t(`Copied ${targetCount} rows${offlineNote}.`, `اتنسخ ${targetCount} صف${offlineNote}.`),
+        );
+      }
+    },
+    [
+      output,
+      activeTab,
+      filteredValidation,
+      filteredBuilder,
+      copyWithHeaders,
+      branch,
+      copyActor,
+      canUseCloudCopy,
+      onNotifyCopy,
+      t,
+    ],
+  );
+
+  const handleCopy = useCallback(() => {
+    if (!output || activeCount === 0) return;
+    const activeRows = activeTab === 'validation' ? filteredValidation : filteredBuilder;
+    const dupMap = new Map<string, DuplicateItem>();
+    const newKeys = new Set<string>();
+
+    for (const r of activeRows) {
+      const key = makeCopyRowKey(r.orderId, r.asin);
+      const existing = copyLog.get(key);
+      if (existing) {
+        if (!dupMap.has(key)) {
+          dupMap.set(key, { key, orderId: r.orderId, asin: r.asin, record: existing });
+        }
+      } else {
+        newKeys.add(key);
+      }
     }
-  }, [
-    output,
-    activeCount,
-    activeTab,
-    filteredValidation,
-    filteredBuilder,
-    copyWithHeaders,
-    onNotifyCopy,
-    t,
-  ]);
+
+    if (dupMap.size > 0) {
+      setCopyModalDuplicates(Array.from(dupMap.values()));
+      setCopyModalNewKeys(newKeys);
+      setCopyModalOpen(true);
+      return;
+    }
+
+    void executeCopyRows(null, newKeys);
+  }, [output, activeCount, activeTab, filteredValidation, filteredBuilder, copyLog, executeCopyRows]);
+
+  const handleUndoCopy = useCallback(async () => {
+    if (!lastUndoBatch || undoBusy) return;
+    setUndoBusy(true);
+    try {
+      const res = await undoLastCopy(lastUndoBatch, canUseCloudCopy);
+      setCopyLog(res.records);
+      setCopyOffline(res.offlineMode);
+      setLastUndoBatch(null);
+      setCopyConflictWarning(null);
+      onNotifyCopy(
+        t(
+          `Undid last copy (${res.restored} restored${res.skipped > 0 ? `, ${res.skipped} kept` : ''}).`,
+          `اتراجعنا عن آخر نسخ (${res.restored} اتشال${res.skipped > 0 ? `، ${res.skipped} اتساب عشان غيرك نسخه بعدك` : ''}).`,
+        ),
+      );
+    } catch {
+      onNotifyCopy(t('Failed to undo last copy.', 'مقدرناش نتراجع عن آخر نسخ.'), 'error');
+    } finally {
+      setUndoBusy(false);
+    }
+  }, [lastUndoBatch, undoBusy, canUseCloudCopy, onNotifyCopy, t]);
 
   // Shortcut: Ctrl/Cmd + Shift + C copies active table when results exist
   useEffect(() => {
@@ -333,17 +494,17 @@ export function ResultsStep({
         <h2 className="text-[15px] font-semibold text-[#0F1111] mb-1">
           {hasRawFiles
             ? t('Files ready to reconcile', 'الملفات جاهزة للمطابقة')
-            : t('No results yet', 'لا توجد نتائج بعد')}
+            : t('No results yet', 'لسه مفيش نتايج')}
         </h2>
         <p className="text-xs sm:text-[13px] text-[#565959] max-w-md mx-auto">
           {hasRawFiles
             ? t(
                 'Pick the days you need above and press Run (or Ctrl+Enter).',
-                'اختر الأيام المطلوبة بالأعلى ثم اضغط تشغيل (أو Ctrl+Enter).',
+                'اختار الأيام اللي عايزها فوق ودوس تشغيل (أو Ctrl+Enter).',
               )
             : t(
                 'Upload your Concession and Outbound files above, then click Run.',
-                'ارفع ملفات Concession و Outbound بالأعلى ثم اضغط تشغيل.',
+                'ارفع ملفات الـ Concession والـ Outbound فوق وبعدين دوس تشغيل.',
               )}
         </p>
       </section>
@@ -354,6 +515,10 @@ export function ResultsStep({
   const asinMismatchCount = summary.asinMismatchCount ?? 0;
   const hasActiveFilters =
     query.trim() !== '' || pickerFilter !== 'ALL' || missingOnly || mismatchOnly;
+  const canUndoHere =
+    lastUndoBatch !== null &&
+    lastUndoBatch.branch === branch &&
+    lastUndoBatch.listType === activeTab;
 
   return (
     <section className="card-surface rounded-lg overflow-hidden">
@@ -371,26 +536,26 @@ export function ResultsStep({
               role="tab"
               aria-selected={activeTab === 'builder'}
               onClick={() => setActiveTab('builder')}
-              className={`h-7 px-3 text-xs font-mono rounded-sm transition-colors whitespace-nowrap ${
+              className={`h-7 px-3 text-xs rounded-sm transition-colors whitespace-nowrap ${
                 activeTab === 'builder'
                   ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D7DDE2]'
                   : 'text-[#565959] hover:text-[#0F1111] border border-transparent'
               }`}
             >
-              Ready_Builder
+              {t('Pick Details', 'تفاصيل السحب')}
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'validation'}
               onClick={() => setActiveTab('validation')}
-              className={`h-7 px-3 text-xs font-mono rounded-sm transition-colors whitespace-nowrap ${
+              className={`h-7 px-3 text-xs rounded-sm transition-colors whitespace-nowrap ${
                 activeTab === 'validation'
                   ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D7DDE2]'
                   : 'text-[#565959] hover:text-[#0F1111] border border-transparent'
               }`}
             >
-              Ready_Validation
+              {t('Review Sheet', 'شيت المراجعة')}
             </button>
           </div>
 
@@ -420,7 +585,7 @@ export function ResultsStep({
                   }`}
                 >
                   <strong className="tabular-nums">{summary.missingOutbound}</strong>
-                  <span>{t('missing', 'مفقود')}</span>
+                  <span>{t('missing', 'ناقص')}</span>
                 </button>
               </>
             )}
@@ -435,7 +600,7 @@ export function ResultsStep({
                   }}
                   title={t(
                     'Matched Order ID only — ASIN differs from Outbound',
-                    'تطابق برقم الطلب فقط — الـ ASIN مختلف عن Outbound',
+                    'تطابق بالـ Order ID بس — الـ ASIN مختلف عن Outbound',
                   )}
                   className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
                     mismatchOnly
@@ -444,7 +609,7 @@ export function ResultsStep({
                   }`}
                 >
                   <strong className="tabular-nums">{asinMismatchCount}</strong>
-                  <span>{t('ASIN mismatch', 'اختلاف ASIN')}</span>
+                  <span>{t('ASIN mismatch', 'ASIN مختلف')}</span>
                 </button>
               </>
             )}
@@ -452,7 +617,7 @@ export function ResultsStep({
               <>
                 <span aria-hidden="true" className="hidden sm:inline">·</span>
                 <span className="hidden sm:inline text-[#7B8289] tabular-nums">
-                  {summary.dedupedOrders} {t('deduped', 'مكرر')}
+                  {summary.dedupedOrders} {t('deduped', 'مكرر اتشال')}
                 </span>
               </>
             )}
@@ -469,7 +634,7 @@ export function ResultsStep({
               className="h-8 px-2.5 text-xs bg-white border border-[#D7DDE2] hover:border-[#B5BEC6] rounded-md font-mono text-[#0F1111] focus:outline-none focus:border-[#E47911] transition-colors"
               dir="ltr"
             >
-              <option value="ALL">{t('All pickers', 'الكل')}</option>
+              <option value="ALL">{t('All pickers', 'كل الـ Pickers')}</option>
               {uniquePickers.map((p) => (
                 <option key={p} value={p}>
                   {p}
@@ -502,14 +667,27 @@ export function ResultsStep({
             )}
           </div>
 
+          {canUndoHere && (
+            <button
+              type="button"
+              disabled={undoBusy}
+              onClick={() => void handleUndoCopy()}
+              title={t('Undo your last copy', 'تراجع عن آخر نسخ عملته')}
+              className="h-8 px-2.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#FFF3F0] hover:border-[#F5C2C7] text-[#B12704] text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+            >
+              <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t('Undo copy', 'تراجع عن النسخ')}</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={activeCount === 0}
-            onClick={() => void handleCopy()}
+            onClick={handleCopy}
             title={
               copyWithHeaders
-                ? t('Copy with headers (Ctrl+Shift+C)', 'نسخ مع العناوين (Ctrl+Shift+C)')
-                : t('Copy without headers (Ctrl+Shift+C)', 'نسخ بدون عناوين (Ctrl+Shift+C)')
+                ? t('Copy with headers (Ctrl+Shift+C)', 'نسخ بالعناوين (Ctrl+Shift+C)')
+                : t('Copy without headers (Ctrl+Shift+C)', 'نسخ من غير عناوين (Ctrl+Shift+C)')
             }
             className={`h-8 px-3.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 ${
               copiedCount !== null
@@ -520,7 +698,7 @@ export function ResultsStep({
             {copiedCount !== null ? (
               <>
                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{t(`Copied ${copiedCount}`, `تم نسخ ${copiedCount}`)}</span>
+                <span>{t(`Copied ${copiedCount}`, `اتنسخ ${copiedCount}`)}</span>
               </>
             ) : (
               <>
@@ -553,7 +731,7 @@ export function ResultsStep({
                   }}
                   className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
                 >
-                  {t('CSV (current tab)', 'CSV (الجدول الحالي)')}
+                  {t('CSV (current tab)', 'CSV (الجدول ده)')}
                 </button>
                 <button
                   type="button"
@@ -563,7 +741,7 @@ export function ResultsStep({
                   }}
                   className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
                 >
-                  {t('Excel (current tab)', 'Excel (الجدول الحالي)')}
+                  {t('Excel (current tab)', 'Excel (الجدول ده)')}
                 </button>
                 <div className="my-1 border-t border-[#EAEDED]" />
                 <button
@@ -574,13 +752,42 @@ export function ResultsStep({
                   }}
                   className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111] font-medium"
                 >
-                  {t('Both Sheets (.xlsx)', 'الجدولان معاً (.xlsx)')}
+                  {t('Both Sheets (.xlsx)', 'الشيتين مع بعض (.xlsx)')}
                 </button>
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {/* Offline or Conflict Copy Guard Notice */}
+      {(copyOffline || copyConflictWarning) && (
+        <div
+          className={`px-4 py-2 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${
+            copyConflictWarning
+              ? 'bg-[#FFF5F5] border-[#F5C2C7] text-[#B12704]'
+              : 'bg-[#FFF8EB] border-[#F0D194] text-[#7A4F01]'
+          }`}
+        >
+          <span>
+            {copyConflictWarning ||
+              t(
+                'Copy guard is local (offline or signed out) — teammates’ copies in the last 7 days are not checked.',
+                'سجل النسخ شغال محلي بس (أوفلاين أو مش مسجل دخول) — مراجعناش نسخ زمايلك في آخر 7 أيام.',
+              )}
+          </span>
+          {copyConflictWarning && (
+            <button
+              type="button"
+              onClick={() => setCopyConflictWarning(null)}
+              aria-label={t('Dismiss', 'اقفل')}
+              className="p-0.5 hover:opacity-75"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Scrollable Table with Sticky Header */}
       <div className="overflow-auto max-h-[calc(100vh-285px)] min-h-[260px]">
@@ -611,7 +818,7 @@ export function ResultsStep({
                       <button
                         type="button"
                         onClick={() => void handleCopySingleCell(orderCellKey, row.orderId)}
-                        title={t('Click to copy Order ID', 'اضغط لنسخ رقم الطلب')}
+                        title={t('Click to copy Order ID', 'دوس عشان تنسخ Order ID')}
                         className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
                       >
                         <span>{row.orderId}</span>
@@ -624,7 +831,7 @@ export function ResultsStep({
                       <button
                         type="button"
                         onClick={() => void handleCopySingleCell(asinCellKey, row.asin)}
-                        title={t('Click to copy ASIN', 'اضغط لنسخ ASIN')}
+                        title={t('Click to copy ASIN', 'دوس عشان تنسخ ASIN')}
                         className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
                       >
                         <span>{row.asin}</span>
@@ -643,7 +850,7 @@ export function ResultsStep({
                       {row.matched ? (
                         extractOutboundDateOnly(row.outbound)
                       ) : (
-                        <span className="text-[#B12704] font-medium">{t('Missing', 'مفقود')}</span>
+                        <span className="text-[#B12704] font-medium">{t('Missing', 'ناقص')}</span>
                       )}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap font-mono tabular-nums text-[#0F1111]" dir="ltr">
@@ -661,7 +868,7 @@ export function ResultsStep({
               {pageBuilder.length === 0 && (
                 <tr>
                   <td colSpan={9} className="px-4 py-12 text-center text-xs text-[#565959]">
-                    {t('No matching rows.', 'لا توجد صفوف مطابقة.')}{' '}
+                    {t('No matching rows.', 'مفيش صفوف مطابقة.')}{' '}
                     {hasActiveFilters && (
                       <button
                         type="button"
@@ -673,7 +880,7 @@ export function ResultsStep({
                         }}
                         className="text-[#007185] hover:underline font-medium ms-1"
                       >
-                        {t('Reset filters', 'إعادة ضبط البحث')}
+                        {t('Reset filters', 'شيل الفلاتر')}
                       </button>
                     )}
                   </td>
@@ -708,7 +915,7 @@ export function ResultsStep({
                       <button
                         type="button"
                         onClick={() => void handleCopySingleCell(orderCellKey, row.orderId)}
-                        title={t('Click to copy Order ID', 'اضغط لنسخ رقم الطلب')}
+                        title={t('Click to copy Order ID', 'دوس عشان تنسخ Order ID')}
                         className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
                       >
                         <span>{row.orderId}</span>
@@ -721,7 +928,7 @@ export function ResultsStep({
                       <button
                         type="button"
                         onClick={() => void handleCopySingleCell(asinCellKey, row.asin)}
-                        title={t('Click to copy ASIN', 'اضغط لنسخ ASIN')}
+                        title={t('Click to copy ASIN', 'دوس عشان تنسخ ASIN')}
                         className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
                       >
                         <span>{row.asin}</span>
@@ -745,7 +952,7 @@ export function ResultsStep({
               {pageValidation.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center text-xs text-[#565959]">
-                    {t('No matching rows.', 'لا توجد صفوف مطابقة.')}{' '}
+                    {t('No matching rows.', 'مفيش صفوف مطابقة.')}{' '}
                     {hasActiveFilters && (
                       <button
                         type="button"
@@ -757,7 +964,7 @@ export function ResultsStep({
                         }}
                         className="text-[#007185] hover:underline font-medium ms-1"
                       >
-                        {t('Reset filters', 'إعادة ضبط البحث')}
+                        {t('Reset filters', 'شيل الفلاتر')}
                       </button>
                     )}
                   </td>
@@ -799,6 +1006,20 @@ export function ResultsStep({
           </div>
         </div>
       )}
+      <CopyGuardModal
+        open={copyModalOpen}
+        duplicates={copyModalDuplicates}
+        newCount={copyModalNewKeys.size}
+        offlineMode={copyOffline}
+        onCopyNewOnly={() => void executeCopyRows(new Set(copyModalNewKeys), new Set(copyModalNewKeys))}
+        onCopyAll={() => void executeCopyRows(null, new Set(copyModalNewKeys))}
+        onCopyWithSelectedDuplicates={(selectedKeys) => {
+          const combined = new Set(copyModalNewKeys);
+          selectedKeys.forEach((k) => combined.add(k));
+          void executeCopyRows(combined, new Set(copyModalNewKeys));
+        }}
+        onCancel={() => setCopyModalOpen(false)}
+      />
     </section>
   );
 }

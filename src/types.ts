@@ -10,15 +10,17 @@ export interface BranchConfig {
   daysPickerLimit: number;
   /** Enabled reason strings (matched after normalization). */
   enabledReasons: string[];
-  /** Optional custom reasons added by the operator beyond the 33 built-in items. */
+  /** Optional custom reasons added by the operator (or auto-detected) beyond the 33 built-in items. */
   customReasons: string[];
+  /** Auto-detected reasons not yet reviewed/acknowledged by the operator (displayed with "New" badge). */
+  newReasons?: string[];
   /** 'ALL' or explicit array of selected ISO dates (YYYY-MM-DD). */
   selectedDaysMode: 'ALL' | 'CUSTOM';
   selectedDays: string[];
   /** Include header row when copying TSV. */
   copyWithHeaders: boolean;
-  /** Deduplication rule for Recon output: 'order' (Code.gs default) or 'order-asin'. */
-  dedupMode?: 'order' | 'order-asin';
+  /** Deduplication rule is locked to 'order-asin' (Order ID + ASIN). */
+  dedupMode?: 'order-asin';
   /** Internal schema marker so legacy placeholder reason lists migrate to Code.gs exact list. */
   reasonsSchemaVersion?: number;
   /** Internal marker so saved configs migrate copyWithHeaders default to false once. */
@@ -157,7 +159,7 @@ export interface ReconOutput {
 }
 
 export interface StatsLedgerEntry {
-  /** Deterministic dedup key: warehouse|orderId(lower)|asin(upper)|shipIso (or fingerprint fallback). */
+  /** Deterministic dedup key: warehouse|orderId(lower)|asin(upper) (no date — earliest date kept). */
   key: string;
   warehouseId: string;
   shipIso: string;
@@ -243,17 +245,45 @@ export type WorkerRequest =
       outbounds: OutboundRow[];
     };
 
+export interface FileDetectionEntry {
+  name: string;
+  kind: FileKind | 'rejected';
+  reasonEn?: string;
+  reasonAr?: string;
+  missing?: string[];
+}
+
+export interface CopyGuardRecord {
+  key: string;
+  orderId: string;
+  asin: string;
+  listType: OutputTab;
+  copiedByUid: string;
+  copiedByName: string;
+  copiedByEmail: string;
+  copiedAtMs: number;
+  previous?: {
+    copiedByUid: string;
+    copiedByName: string;
+    copiedByEmail: string;
+    copiedAtMs: number;
+  } | null;
+}
+
 export interface ImportWorkerResult {
   concessions: ConcessionRow[];
   concessionStatsRows: ConcessionRow[];
+  concessionStatsByBranch?: Record<string, ConcessionRow[]>;
+  detectedBranches?: string[];
   outbounds: OutboundRow[];
   outboundHeaders: string[];
   concessionStats: ConcessionImportStats | null;
   outboundStats: OutboundImportStats | null;
   concessionFiles: string[];
   outboundFiles: string[];
+  rejectedFiles: FileDetectionEntry[];
   warnings: string[];
-  fileDetections?: { name: string; kind: FileKind; method: 'headers' | 'filename' }[];
+  fileDetections: FileDetectionEntry[];
 }
 
 export type WorkerResponse =
