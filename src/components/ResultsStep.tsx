@@ -45,6 +45,7 @@ import type {
   ReconOutput,
 } from '../types';
 import { CopyGuardModal, type DuplicateItem } from './CopyGuardModal';
+import { GlassSelect } from './GlassSelect';
 
 interface ResultsStepProps {
   branch: string;
@@ -569,7 +570,7 @@ export function ResultsStep({
   return (
     <div className="animate-surface-enter space-y-3">
       {/* Liquid Glass Results Toolbar (separate from solid table card — never glass on glass) */}
-      <div className="glass-toolbar rounded-[24px] px-4 sm:px-5 py-3.5 sm:py-4 space-y-3">
+      <div className="relative z-20 glass-toolbar rounded-[24px] px-4 sm:px-5 py-3.5 sm:py-4 space-y-3 overflow-visible">
         {/* Row 1: Segmented Output Switch + Summary Pills */}
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <div
@@ -673,20 +674,19 @@ export function ResultsStep({
         {/* Row 2: Picker Filter + Search + Copy + Undo + Export */}
         <div className="flex flex-wrap items-center gap-2">
           {uniquePickers.length > 1 && (
-            <select
+            <GlassSelect
               value={pickerFilter}
-              onChange={(e) => setPickerFilter(e.target.value)}
-              aria-label={t('Filter by picker', 'تصفية بالـ Picker')}
-              className="flex-1 sm:flex-initial min-w-[140px] h-9 px-3.5 text-[13px] bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:border-[#8D95A0] dark:hover:border-[#4B586B] rounded-full font-medium text-[#151C24] dark:text-[#F1F5F9] focus:outline-none focus:border-[#FF9900] transition-colors"
-              dir="ltr"
-            >
-              <option value="ALL">{t('All pickers', 'كل الـ Pickers')}</option>
-              {uniquePickers.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: 'ALL', label: t('All pickers', 'كل الـ Pickers') },
+                ...uniquePickers.map((p) => ({ value: p, label: p, dir: 'ltr' as const })),
+              ]}
+              onChange={setPickerFilter}
+              ariaLabel={t('Filter by picker', 'تصفية بالـ Picker')}
+              active={pickerFilter !== 'ALL'}
+              mono={pickerFilter !== 'ALL'}
+              triggerClassName="flex-1 sm:flex-initial min-w-[155px]"
+              optionDir="ltr"
+            />
           )}
 
           <div className="relative flex-1 sm:flex-initial min-w-[180px] sm:w-56">
@@ -772,35 +772,41 @@ export function ResultsStep({
             </button>
 
             {exportOpen && (
-              <div className="animate-surface-enter absolute end-0 mt-2 w-48 bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] rounded-2xl shadow-xl py-1.5 z-40 text-[13px]">
+              <div
+                role="menu"
+                className="animate-surface-enter glass-menu absolute end-0 mt-2 w-52 rounded-2xl p-1.5 z-50 text-[13px]"
+              >
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     downloadTabCsv(activeTab, branch, filteredValidation, filteredBuilder);
                     setExportOpen(false);
                   }}
-                  className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9]"
+                  className="w-full px-3 py-2 text-start rounded-xl hover:bg-[#131A22]/8 dark:hover:bg-white/12 text-[#151C24] dark:text-[#F1F5F9] transition-colors"
                 >
                   {t('CSV (current tab)', 'CSV (الجدول ده)')}
                 </button>
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     downloadTabXlsx(activeTab, branch, filteredValidation, filteredBuilder);
                     setExportOpen(false);
                   }}
-                  className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9]"
+                  className="w-full px-3 py-2 text-start rounded-xl hover:bg-[#131A22]/8 dark:hover:bg-white/12 text-[#151C24] dark:text-[#F1F5F9] transition-colors"
                 >
                   {t('Excel (current tab)', 'Excel (الجدول ده)')}
                 </button>
-                <div className="my-1 border-t border-[#E2E6EC] dark:border-[#263140]" />
+                <div className="my-1 border-t border-black/10 dark:border-white/12" />
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     downloadCombinedWorkbook(output, branch);
                     setExportOpen(false);
                   }}
-                  className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9] font-semibold"
+                  className="w-full px-3 py-2 text-start rounded-xl hover:bg-[#131A22]/8 dark:hover:bg-white/12 text-[#151C24] dark:text-[#F1F5F9] font-semibold transition-colors"
                 >
                   {t('Both Sheets (.xlsx)', 'الشيتين مع بعض (.xlsx)')}
                 </button>

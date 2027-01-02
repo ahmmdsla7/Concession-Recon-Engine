@@ -94,7 +94,7 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: var(--page-bg);
+    background: transparent;
     color: var(--ink);
     font-size: 14px;
     line-height: 1.5;
@@ -151,105 +151,147 @@
 
 /* =====================================================================
    Ambient Liquid Glass Background (sharp orange & navy shapes)
+   Fixed at z-index: 0 above html background, below app content (z-10+)
    ===================================================================== */
 .ambient-canvas {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: 0;
   pointer-events: none;
   overflow: hidden;
   background:
-    radial-gradient(ellipse 90% 60% at 10% -5%, rgba(19, 26, 34, 0.14), transparent 58%),
-    radial-gradient(ellipse 75% 55% at 92% 8%, rgba(255, 153, 0, 0.22), transparent 56%),
-    radial-gradient(ellipse 70% 50% at 85% 95%, rgba(19, 26, 34, 0.12), transparent 55%),
+    radial-gradient(ellipse 85% 58% at 8% -4%, rgba(19, 26, 34, 0.18), transparent 58%),
+    radial-gradient(ellipse 72% 52% at 94% 6%, rgba(255, 153, 0, 0.28), transparent 54%),
+    radial-gradient(ellipse 68% 50% at 82% 96%, rgba(19, 26, 34, 0.16), transparent 56%),
+    radial-gradient(ellipse 58% 45% at 12% 92%, rgba(255, 153, 0, 0.18), transparent 56%),
     var(--page-bg);
 }
 
 .dark .ambient-canvas {
   background:
-    radial-gradient(ellipse 90% 60% at 10% -5%, rgba(30, 58, 95, 0.42), transparent 58%),
-    radial-gradient(ellipse 75% 55% at 92% 8%, rgba(255, 153, 0, 0.24), transparent 55%),
-    radial-gradient(ellipse 70% 50% at 85% 95%, rgba(255, 153, 0, 0.16), transparent 54%),
+    radial-gradient(ellipse 85% 58% at 8% -4%, rgba(36, 72, 118, 0.56), transparent 58%),
+    radial-gradient(ellipse 72% 52% at 94% 6%, rgba(255, 153, 0, 0.30), transparent 54%),
+    radial-gradient(ellipse 68% 50% at 82% 96%, rgba(255, 153, 0, 0.20), transparent 55%),
+    radial-gradient(ellipse 58% 45% at 12% 92%, rgba(30, 58, 95, 0.44), transparent 56%),
     var(--page-bg);
 }
 
 .ambient-shape-navy {
   position: fixed;
-  top: -120px;
-  left: -100px;
-  width: 440px;
-  height: 440px;
+  top: -110px;
+  left: -90px;
+  width: 460px;
+  height: 460px;
   border-radius: 9999px;
-  background: linear-gradient(135deg, rgba(19, 26, 34, 0.48) 0%, rgba(35, 55, 82, 0.36) 55%, rgba(19, 26, 34, 0.10) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  filter: blur(22px);
-  opacity: 0.62;
+  background: linear-gradient(135deg, rgba(19, 26, 34, 0.62) 0%, rgba(35, 58, 90, 0.46) 58%, rgba(19, 26, 34, 0.14) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  filter: blur(12px);
+  opacity: 0.72;
   transform: translate3d(0, 0, 0);
 }
 
 .dark .ambient-shape-navy {
-  background: linear-gradient(135deg, rgba(30, 64, 110, 0.68) 0%, rgba(19, 26, 34, 0.48) 60%, rgba(13, 18, 24, 0.12) 100%);
-  border-color: rgba(148, 163, 184, 0.22);
-  opacity: 0.72;
+  background: linear-gradient(135deg, rgba(37, 82, 140, 0.78) 0%, rgba(19, 34, 54, 0.58) 62%, rgba(13, 18, 24, 0.15) 100%);
+  border-color: rgba(148, 190, 240, 0.30);
+  opacity: 0.80;
 }
 
 .ambient-shape-orange {
   position: fixed;
-  top: -60px;
-  right: -70px;
-  width: 410px;
-  height: 310px;
+  top: -50px;
+  right: -55px;
+  width: 430px;
+  height: 320px;
   border-radius: 64px;
-  background: linear-gradient(140deg, rgba(255, 153, 0, 0.56) 0%, rgba(255, 122, 0, 0.42) 52%, rgba(254, 189, 105, 0.18) 100%);
-  border: 1px solid rgba(255, 232, 194, 0.55);
-  filter: blur(18px);
-  opacity: 0.55;
+  background: linear-gradient(140deg, rgba(255, 153, 0, 0.74) 0%, rgba(255, 122, 0, 0.56) 54%, rgba(254, 189, 105, 0.24) 100%);
+  border: 1.5px solid rgba(255, 232, 194, 0.72);
+  filter: blur(10px);
+  opacity: 0.68;
   transform: rotate(-18deg);
 }
 
 .dark .ambient-shape-orange {
-  background: linear-gradient(140deg, rgba(255, 153, 0, 0.44) 0%, rgba(228, 121, 17, 0.30) 55%, rgba(255, 153, 0, 0.08) 100%);
-  border-color: rgba(255, 190, 92, 0.28);
-  opacity: 0.52;
+  background: linear-gradient(140deg, rgba(255, 153, 0, 0.58) 0%, rgba(228, 121, 17, 0.38) 56%, rgba(255, 153, 0, 0.10) 100%);
+  border-color: rgba(255, 190, 92, 0.38);
+  opacity: 0.62;
 }
 
 .ambient-shape-bottom {
   position: fixed;
-  bottom: -150px;
-  right: 4%;
-  width: 480px;
-  height: 480px;
+  bottom: -140px;
+  right: 3%;
+  width: 490px;
+  height: 490px;
   border-radius: 9999px;
-  background: radial-gradient(circle at 32% 32%, rgba(255, 153, 0, 0.40) 0%, rgba(19, 26, 34, 0.36) 54%, rgba(19, 26, 34, 0.06) 80%);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  filter: blur(26px);
-  opacity: 0.48;
+  background: radial-gradient(circle at 32% 32%, rgba(255, 153, 0, 0.56) 0%, rgba(19, 26, 34, 0.44) 56%, rgba(19, 26, 34, 0.08) 80%);
+  border: 1.5px solid rgba(255, 255, 255, 0.30);
+  filter: blur(14px);
+  opacity: 0.60;
 }
 
 .dark .ambient-shape-bottom {
-  background: radial-gradient(circle at 32% 32%, rgba(255, 153, 0, 0.32) 0%, rgba(30, 58, 95, 0.45) 56%, rgba(13, 18, 24, 0.08) 82%);
+  background: radial-gradient(circle at 32% 32%, rgba(255, 153, 0, 0.46) 0%, rgba(30, 64, 110, 0.58) 56%, rgba(13, 18, 24, 0.10) 82%);
+  border-color: rgba(255, 190, 92, 0.24);
+  opacity: 0.68;
+}
+
+.ambient-shape-bottom-left {
+  position: fixed;
+  bottom: -110px;
+  left: -80px;
+  width: 340px;
+  height: 260px;
+  border-radius: 56px;
+  background: linear-gradient(125deg, rgba(255, 153, 0, 0.48) 0%, rgba(19, 26, 34, 0.30) 68%, transparent 100%);
+  border: 1.5px solid rgba(255, 224, 178, 0.48);
+  filter: blur(12px);
+  opacity: 0.52;
+  transform: rotate(16deg);
+}
+
+.dark .ambient-shape-bottom-left {
+  background: linear-gradient(125deg, rgba(255, 153, 0, 0.34) 0%, rgba(37, 72, 118, 0.48) 68%, transparent 100%);
+  border-color: rgba(255, 190, 92, 0.24);
   opacity: 0.58;
 }
 
-/* Crisp subtle edge arcs that keep the background visibly structured under blur */
+/* Crisp sharp geometric accents visible behind blur */
 .ambient-accent-ring {
   position: fixed;
-  top: 28px;
-  right: 12%;
-  width: 220px;
-  height: 220px;
+  top: 26px;
+  right: 11%;
+  width: 230px;
+  height: 230px;
   border-radius: 44px;
-  border: 1.5px solid rgba(255, 153, 0, 0.35);
-  background: linear-gradient(135deg, rgba(255, 153, 0, 0.14), transparent 65%);
+  border: 1.5px solid rgba(255, 153, 0, 0.52);
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.20), transparent 65%);
   transform: rotate(22deg);
-  filter: blur(1px);
-  opacity: 0.65;
+  opacity: 0.78;
 }
 
 .dark .ambient-accent-ring {
-  border-color: rgba(255, 153, 0, 0.28);
-  background: linear-gradient(135deg, rgba(255, 153, 0, 0.12), transparent 65%);
-  opacity: 0.55;
+  border-color: rgba(255, 153, 0, 0.42);
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.16), transparent 65%);
+  opacity: 0.68;
+}
+
+.ambient-accent-chip {
+  position: fixed;
+  top: 145px;
+  left: 3%;
+  width: 150px;
+  height: 150px;
+  border-radius: 36px;
+  border: 1.5px solid rgba(19, 26, 34, 0.24);
+  background: linear-gradient(135deg, rgba(19, 26, 34, 0.12), transparent 70%);
+  transform: rotate(-14deg);
+  opacity: 0.7;
+}
+
+.dark .ambient-accent-chip {
+  border-color: rgba(148, 190, 240, 0.26);
+  background: linear-gradient(135deg, rgba(56, 108, 178, 0.20), transparent 70%);
+  opacity: 0.65;
 }
 
 /* =====================================================================
@@ -374,6 +416,34 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.20),
     0 24px 64px rgba(0, 0, 0, 0.62);
+}
+
+.glass-menu {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(248, 250, 252, 0.82) 100%
+  );
+  backdrop-filter: blur(36px) saturate(165%);
+  -webkit-backdrop-filter: blur(36px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 18px 46px rgba(19, 26, 34, 0.20),
+    0 0 0 1px rgba(19, 26, 34, 0.08);
+}
+
+.dark .glass-menu {
+  background: linear-gradient(
+    180deg,
+    rgba(25, 34, 46, 0.88) 0%,
+    rgba(17, 23, 30, 0.86) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.20);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 20px 52px rgba(0, 0, 0, 0.58),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
 /* Solid cards & tables — never blurred glass */

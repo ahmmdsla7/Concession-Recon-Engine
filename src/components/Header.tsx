@@ -211,13 +211,14 @@ export function Header({
               </button>
 
               {branchMenuOpen && (
-                <div className="animate-surface-enter absolute end-0 mt-2.5 w-64 bg-white dark:bg-[#131A22] text-[#151C24] dark:text-[#F1F5F9] border border-[#C5C6CB] dark:border-[#364152] rounded-2xl shadow-2xl overflow-hidden z-50">
-                  <div className="px-4 py-2.5 bg-[#F8FAFC] dark:bg-[#1A222C] border-b border-[#E2E6EC] dark:border-[#263140] text-xs font-semibold text-[#44474B] dark:text-[#B8C1CE]">
+                <div className="animate-surface-enter glass-menu absolute end-0 mt-2.5 w-64 text-[#151C24] dark:text-[#F1F5F9] rounded-2xl overflow-hidden z-50">
+                  <div className="px-4 py-2.5 border-b border-black/8 dark:border-white/12 text-xs font-semibold text-[#44474B] dark:text-[#B8C1CE]">
                     {t('Select branch', 'اختر الفرع')}
                   </div>
                   <div
                     className="max-h-64 overflow-y-auto py-2 px-2 grid grid-cols-2 gap-1"
                     role="listbox"
+                    aria-label={t('Select branch', 'اختر الفرع')}
                   >
                     {branches.map((code) => {
                       const active = code === activeBranch;
@@ -234,7 +235,7 @@ export function Header({
                           className={`spring-press px-3 py-2 text-xs font-mono font-medium rounded-xl flex items-center justify-between ${
                             active
                               ? 'bg-[#FFEEE0] dark:bg-[#4A2800] text-[#7A3E00] dark:text-[#FFEDD5] border border-[#FF9900] font-semibold'
-                              : 'border border-transparent hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9]'
+                              : 'border border-transparent hover:bg-[#131A22]/8 dark:hover:bg-white/12 text-[#151C24] dark:text-[#F1F5F9]'
                           }`}
                           dir="ltr"
                         >
@@ -251,7 +252,7 @@ export function Header({
                   </div>
                   <form
                     onSubmit={submitNewBranch}
-                    className="p-2.5 bg-[#F8FAFC] dark:bg-[#1A222C] border-t border-[#E2E6EC] dark:border-[#263140] space-y-1.5"
+                    className="p-2.5 border-t border-black/8 dark:border-white/12 space-y-1.5"
                   >
                     <div className="flex items-center gap-2">
                       <input
@@ -262,7 +263,7 @@ export function Header({
                           if (branchError) setBranchError(null);
                         }}
                         placeholder={t('Add branch (e.g. QCA5)', 'فرع جديد (زي QCA5)')}
-                        className="flex-1 min-w-0 h-8 px-3 text-xs bg-white dark:bg-[#0D1218] text-[#151C24] dark:text-[#F1F5F9] placeholder:text-[#44474B]/70 dark:placeholder:text-[#B8C1CE]/70 border border-[#C5C6CB] dark:border-[#364152] rounded-full font-mono uppercase focus:outline-none focus:border-[#FF9900]"
+                        className="flex-1 min-w-0 h-8 px-3 text-xs bg-white dark:bg-[#131A22] text-[#151C24] dark:text-[#F1F5F9] placeholder:text-[#44474B]/70 dark:placeholder:text-[#B8C1CE]/70 border border-[#C5C6CB] dark:border-[#364152] rounded-full font-mono uppercase focus:outline-none focus:border-[#FF9900]"
                         dir="ltr"
                       />
                       <button

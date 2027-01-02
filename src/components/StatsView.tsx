@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
+import type { AccessStatus } from '../lib/access';
 import { formatDisplayDate } from '../lib/dateUtils';
 import { copyTextToClipboard } from '../lib/exporter';
 import {
@@ -28,8 +29,7 @@ import {
   type StatsReasonScope,
 } from '../lib/stats';
 import type { BranchStatsStore, ReconOutput, StatsLedgerEntry } from '../types';
-
-import type { AccessStatus } from '../lib/access';
+import { GlassSelect, type GlassSelectOption } from './GlassSelect';
 
 export interface CloudAuthInfo {
   uid: string;
@@ -88,6 +88,18 @@ export function StatsView({
   const availableMonths = useMemo(
     () => extractAvailableMonths(statsStore.entries, lang),
     [statsStore.entries, lang],
+  );
+
+  const monthOptions: GlassSelectOption[] = useMemo(
+    () => [
+      { value: '', label: t('Select month...', 'اختر شهراً...') },
+      ...availableMonths.map((m) => ({
+        value: m.key,
+        label: m.label,
+        hint: `(${m.count})`,
+      })),
+    ],
+    [availableMonths, t],
   );
 
   const hasAnyRealReasonsInStore = useMemo(
@@ -208,31 +220,33 @@ export function StatsView({
   }
 
   return (
-    <div className="space-y-4">
-      {/* Header Control Bar */}
-      <div className="card-surface rounded-lg overflow-hidden">
-        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="animate-surface-enter space-y-4">
+      {/* Liquid Glass Header Control Bar (overflow-visible so GlassSelect popover isn't clipped) */}
+      <div className="relative z-20 glass-toolbar rounded-[24px] overflow-visible">
+        <div className="px-4 sm:px-5 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBack}
-              className="h-8 px-2.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              className="spring-press h-9 px-3.5 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs"
             >
               <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" aria-hidden="true" />
               <span>{t('Back', 'رجوع')}</span>
             </button>
             <div className="min-w-0">
               <div className="flex items-baseline gap-2 flex-wrap">
-                <h2 className="text-[16px] font-semibold text-[#0F1111] tracking-tight">
+                <h2 className="font-heading text-[18px] sm:text-[20px] font-bold text-[#151C24] dark:text-[#F1F5F9] tracking-tight">
                   {t('Branch Stats', 'إحصائيات الفرع')}
                 </h2>
-                <span className="font-mono text-sm font-medium text-[#565959]" dir="ltr">
+                <span className="font-mono text-sm font-semibold text-[#44474B] dark:text-[#B8C1CE]" dir="ltr">
                   {branch}
                 </span>
-                <span className="text-xs text-[#7B8289]">· {activePeriodDisplay}</span>
+                <span className="text-xs sm:text-[13px] text-[#44474B] dark:text-[#B8C1CE]">
+                  · {activePeriodDisplay}
+                </span>
               </div>
               {summary.hasSampleOnly && (
-                <p className="text-[11px] text-[#7A4F01]">
+                <p className="text-xs font-medium text-[#7A3E00] dark:text-[#FDE68A] mt-0.5">
                   {t(
                     'Sample preview only — uploading real Concession files replaces this automatically.',
                     'دي بيانات تجربة بس — أول ما ترفع ملفات Concession حقيقية هتتبدل لوحدها.',
@@ -242,10 +256,10 @@ export function StatsView({
             </div>
           </div>
 
-          {/* Right Filters: Quick Ranges + Month Selector + Actions */}
+          {/* Right Filters: Quick Ranges + Custom Glass Month Selector + Actions */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div
-              className="inline-flex rounded-md border border-[#D7DDE2] bg-[#F3F5F7] p-0.5"
+              className="inline-flex rounded-full border border-[#C5C6CB] dark:border-[#364152] bg-[#E8ECF2] dark:bg-[#1A222C] p-1"
               role="tablist"
               aria-label={t('Date range', 'النطاق الزمني')}
             >
@@ -261,10 +275,10 @@ export function StatsView({
                       setRange(opt.id);
                       setSelectedMonth('');
                     }}
-                    className={`h-7 px-3 text-xs rounded-sm transition-colors whitespace-nowrap ${
+                    className={`spring-press h-7 px-3.5 text-xs rounded-full whitespace-nowrap ${
                       active
-                        ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D7DDE2]'
-                        : 'text-[#565959] hover:text-[#0F1111] border border-transparent'
+                        ? 'bg-[#FF9900] text-[#131A22] font-semibold shadow-xs'
+                        : 'text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-[#F1F5F9] font-medium'
                     }`}
                   >
                     {opt.label}
@@ -274,45 +288,32 @@ export function StatsView({
             </div>
 
             {availableMonths.length > 0 && (
-              <div className="relative flex items-center">
-                <Calendar
-                  className="w-3.5 h-3.5 text-[#565959] absolute start-2.5 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <select
-                  value={range === 'month' ? selectedMonth : ''}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (!val) {
-                      setSelectedMonth('');
-                      setRange('all');
-                    } else {
-                      setSelectedMonth(val);
-                      setRange('month');
-                    }
-                  }}
-                  aria-label={t('Filter by month', 'اختر شهراً')}
-                  className={`h-8 ps-8 pe-7 text-xs rounded-md border transition-colors focus:outline-none focus:border-[#E47911] ${
-                    range === 'month'
-                      ? 'bg-[#FFF4E0] border-[#FF9900] text-[#0F1111] font-semibold'
-                      : 'bg-white border-[#D7DDE2] hover:border-[#B5BEC6] text-[#0F1111]'
-                  }`}
-                >
-                  <option value="">{t('Select month...', 'اختر شهراً...')}</option>
-                  {availableMonths.map((m) => (
-                    <option key={m.key} value={m.key}>
-                      {m.label} ({m.count})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <GlassSelect
+                value={range === 'month' ? selectedMonth : ''}
+                options={monthOptions}
+                onChange={(val) => {
+                  if (!val) {
+                    setSelectedMonth('');
+                    setRange('all');
+                  } else {
+                    setSelectedMonth(val);
+                    setRange('month');
+                  }
+                }}
+                ariaLabel={t('Filter by month', 'اختر شهراً')}
+                placeholder={t('Select month...', 'اختر شهراً...')}
+                icon={<Calendar className="w-3.5 h-3.5" aria-hidden="true" />}
+                active={range === 'month'}
+                align="end"
+                triggerClassName="min-w-[165px]"
+              />
             )}
 
             <button
               type="button"
               disabled={summary.totalLines === 0}
               onClick={() => downloadBranchStatsCsv(branch, activePeriodLabel, summary)}
-              className="h-8 px-3 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
+              className="spring-press h-9 px-4 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 shadow-xs"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{t('Export', 'تصدير')}</span>
@@ -324,31 +325,33 @@ export function StatsView({
                 onClick={onRequestClearStats}
                 aria-label={t('Clear stats', 'مسح الإحصائيات')}
                 title={t('Clear stats', 'مسح الإحصائيات')}
-                className="h-8 w-8 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#FFF3F0] hover:border-[#F5C2C7] text-[#565959] hover:text-[#B12704] inline-flex items-center justify-center transition-colors"
+                className="spring-press h-9 w-9 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#FFDAD6] dark:hover:bg-[#5C1414] hover:border-[#BA1A1A]/35 text-[#44474B] dark:text-[#B8C1CE] hover:text-[#BA1A1A] dark:hover:text-[#FECACA] inline-flex items-center justify-center shadow-xs"
               >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
         </div>
 
         {/* Secondary Tools Strip: Cloud Sync + Reason Scope + History + Import CSV */}
-        <div className="px-4 py-2 bg-[#F9FAFB] border-t border-[#EAEDED] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="px-4 sm:px-5 py-2.5 border-t border-black/8 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             {cloudUser ? (
               <>
                 {canAccessBranch ? (
                   <>
-                    <span className="inline-flex items-center gap-1.5 text-[#067D62] font-medium">
-                      <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-[#E6F4EA] dark:bg-[#0F3D29] text-[#146C2E] dark:text-[#A7F3D0] font-semibold">
+                      <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>{t('Shared cloud sync on', 'المزامنة المشتركة شغالة')}</span>
                     </span>
-                    <span className="text-[#7B8289] hidden sm:inline">· {cloudUser.label}</span>
+                    <span className="text-[#44474B] dark:text-[#B8C1CE] font-medium hidden sm:inline">
+                      · {cloudUser.label}
+                    </span>
                     <button
                       type="button"
                       disabled={cloudSyncing}
                       onClick={onSyncNow}
-                      className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#F3F5F7] text-[#0F1111] font-medium inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-50"
+                      className="spring-press h-7 px-3 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] font-semibold inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-50"
                     >
                       <RefreshCw
                         className={`w-3 h-3 ${cloudSyncing ? 'animate-spin' : ''}`}
@@ -358,8 +361,8 @@ export function StatsView({
                     </button>
                   </>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 text-[#B12704] font-medium">
-                    <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-[#FFDAD6] dark:bg-[#5C1414] text-[#BA1A1A] dark:text-[#FECACA] font-semibold">
+                    <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>
                       {accessStatus === 'no_access'
                         ? t('No cloud access — local mode only', 'مفيش صلاحية للسحابة — شغال محلي بس')
@@ -373,7 +376,7 @@ export function StatsView({
                   type="button"
                   onClick={onSignOut}
                   title={t('Sign out', 'تسجيل الخروج')}
-                  className="h-7 px-2 rounded hover:bg-[#EEF1F3] text-[#565959] hover:text-[#0F1111] inline-flex items-center gap-1 whitespace-nowrap"
+                  className="spring-press h-7 px-3 rounded-full bg-white/75 dark:bg-[#1A222C] border border-[#C5C6CB]/80 dark:border-[#364152] hover:bg-white dark:hover:bg-[#242F3D] text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-[#F1F5F9] font-medium inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   <LogOut className="w-3 h-3" aria-hidden="true" />
                   <span className="hidden sm:inline">{t('Sign out', 'خروج')}</span>
@@ -381,14 +384,14 @@ export function StatsView({
               </>
             ) : (
               <>
-                <span className="inline-flex items-center gap-1.5 text-[#565959]">
-                  <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-[#E8ECF2] dark:bg-[#1A222C] text-[#44474B] dark:text-[#B8C1CE] font-medium">
+                  <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{t('Saved locally on this browser', 'متحفظ على المتصفح ده بس')}</span>
                 </span>
                 <button
                   type="button"
                   onClick={onSignIn}
-                  className="h-7 px-2.5 rounded bg-[#232F3E] hover:bg-[#131921] text-white font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="spring-press h-7 px-3.5 rounded-full bg-[#131A22] hover:bg-[#1F2A37] dark:bg-[#F1F5F9] dark:hover:bg-white text-white dark:text-[#131A22] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
                 >
                   <Cloud className="w-3 h-3 text-[#FF9900]" aria-hidden="true" />
                   <span>{t('Sign in to sync', 'سجل دخول عشان تزامن')}</span>
@@ -398,27 +401,27 @@ export function StatsView({
 
             {dateConflicts > 0 && (
               <span
-                className="text-[11px] text-[#92400E] tabular-nums"
+                className="inline-flex items-center h-7 px-2.5 rounded-full bg-[#FFEEE0] dark:bg-[#4A2800] border border-[#F5B567]/60 dark:border-[#B45309] text-[11px] font-semibold text-[#7A3E00] dark:text-[#FDE68A] tabular-nums"
                 title={t(
                   'Same Order ID + ASIN appeared with two different ship dates across uploads',
                   'نفس الـ Order ID والـ ASIN ظهروا بتاريخين مختلفين بين الملفات — اتحفظ أقدم تاريخ',
                 )}
               >
-                · {dateConflicts} {t('date-shift pair(s)', 'طلب بتاريخ مختلف')}
+                {dateConflicts} {t('date-shift pair(s)', 'طلب بتاريخ مختلف')}
               </span>
             )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {hasAnyRealReasonsInStore && (
-              <div className="inline-flex rounded border border-[#D7DDE2] bg-white p-0.5">
+              <div className="inline-flex rounded-full border border-[#C5C6CB] dark:border-[#364152] bg-[#E8ECF2] dark:bg-[#1A222C] p-0.5">
                 <button
                   type="button"
                   onClick={() => setReasonScope('all')}
-                  className={`h-6 px-2 text-[11px] rounded-sm whitespace-nowrap ${
+                  className={`spring-press h-6 px-2.5 text-[11px] rounded-full whitespace-nowrap ${
                     reasonScope === 'all'
-                      ? 'bg-[#232F3E] text-white font-medium'
-                      : 'text-[#565959] hover:text-[#0F1111]'
+                      ? 'bg-[#131A22] dark:bg-[#F1F5F9] text-white dark:text-[#131A22] font-semibold'
+                      : 'text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-white font-medium'
                   }`}
                 >
                   {t('All reasons', 'كل الأسباب')}
@@ -426,10 +429,10 @@ export function StatsView({
                 <button
                   type="button"
                   onClick={() => setReasonScope('core')}
-                  className={`h-6 px-2 text-[11px] rounded-sm whitespace-nowrap ${
+                  className={`spring-press h-6 px-2.5 text-[11px] rounded-full whitespace-nowrap ${
                     reasonScope === 'core'
-                      ? 'bg-[#232F3E] text-white font-medium'
-                      : 'text-[#565959] hover:text-[#0F1111]'
+                      ? 'bg-[#131A22] dark:bg-[#F1F5F9] text-white dark:text-[#131A22] font-semibold'
+                      : 'text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-white font-medium'
                   }`}
                 >
                   {t('Core 14', 'الأساسية 14')}
@@ -451,7 +454,7 @@ export function StatsView({
             <button
               type="button"
               onClick={() => importCsvRef.current?.click()}
-              className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#F3F5F7] text-[#0F1111] font-medium inline-flex items-center gap-1 whitespace-nowrap"
+              className="spring-press h-7 px-3.5 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Upload className="w-3 h-3" aria-hidden="true" />
               <span>{t('Import CSV', 'استيراد CSV')}</span>
@@ -461,7 +464,7 @@ export function StatsView({
               <button
                 type="button"
                 onClick={() => setHistoryOpen(true)}
-                className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#F3F5F7] text-[#0F1111] font-medium inline-flex items-center gap-1 whitespace-nowrap tabular-nums"
+                className="spring-press h-7 px-3.5 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums"
               >
                 <History className="w-3 h-3" aria-hidden="true" />
                 <span>
@@ -475,24 +478,24 @@ export function StatsView({
 
       {/* Empty State */}
       {statsStore.entries.length === 0 ? (
-        <section className="card-surface rounded-lg px-6 py-16 text-center">
-          <div className="mx-auto w-12 h-12 rounded-lg bg-[#F4F6F8] border border-[#E2E6EA] flex items-center justify-center mb-3.5">
-            <BarChart3 className="w-5 h-5 text-[#565959]" aria-hidden="true" />
+        <section className="card-surface rounded-[24px] px-6 py-16 text-center">
+          <div className="mx-auto w-14 h-14 rounded-2xl bg-[#E8ECF2] dark:bg-[#1A222C] border border-[#D4DAE3] dark:border-[#263140] flex items-center justify-center mb-4">
+            <BarChart3 className="w-6 h-6 text-[#44474B] dark:text-[#B8C1CE]" aria-hidden="true" />
           </div>
-          <h3 className="text-[15px] font-semibold text-[#0F1111] mb-1">
+          <h3 className="font-heading text-[18px] font-bold text-[#151C24] dark:text-[#F1F5F9] mb-1.5">
             {t(`No stats recorded for ${branch} yet`, `لسه مفيش إحصائيات متسجلة لفرع ${branch}`)}
           </h3>
-          <p className="text-xs sm:text-[13px] text-[#565959] max-w-md mx-auto">
+          <p className="text-[13px] sm:text-sm text-[#44474B] dark:text-[#B8C1CE] max-w-md mx-auto">
             {t(
               'Every Concession file you upload (daily, weekly, or full month) is automatically added here without duplicates.',
               'أي ملف Concession هترفعه (يومي أو أسبوعي أو شهر كامل) بيتحفظ هنا لوحده من غير أي تكرار.',
             )}
           </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => importCsvRef.current?.click()}
-              className="h-8 px-3.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+              className="spring-press h-9 px-5 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] text-[13px] font-semibold inline-flex items-center gap-1.5"
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{t('Import history CSV', 'استيراد أرشيف CSV')}</span>
@@ -501,33 +504,35 @@ export function StatsView({
         </section>
       ) : (
         <>
-          {/* KPI Strip */}
+          {/* KPI Strip — Solid Cards matching Mockup 5 */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="card-surface rounded-lg p-4 hover:border-[#BFC8D1] transition-colors">
-              <div className="text-xs font-medium text-[#565959] mb-1.5">
+            <div className="card-surface rounded-[24px] p-5 hover:border-[#9AA3AE] dark:hover:border-[#4B586B] transition-colors">
+              <div className="text-xs font-medium text-[#44474B] dark:text-[#B8C1CE] mb-2">
                 {t('Concession lines', 'إجمالي سطور الـ Concession')}
               </div>
-              <div className="text-[28px] leading-none font-semibold text-[#0F1111] tabular-nums tracking-tight">
+              <div className="font-heading text-[30px] sm:text-[32px] leading-none font-bold text-[#151C24] dark:text-[#F1F5F9] tabular-nums tracking-tight">
                 {summary.totalLines.toLocaleString()}
               </div>
-              <div className="text-xs text-[#6B7280] mt-2 tabular-nums">
+              <div className="text-xs text-[#44474B] dark:text-[#B8C1CE] mt-2.5 tabular-nums">
                 {summary.uniqueOrders.toLocaleString()} {t('orders', 'طلب')} ·{' '}
                 {summary.linesPerOrder} {t('/ order', '/ طلب')}
               </div>
             </div>
 
-            <div className="card-surface rounded-lg p-4 hover:border-[#BFC8D1] transition-colors">
-              <div className="text-xs font-medium text-[#565959] mb-1.5">
+            <div className="card-surface rounded-[24px] p-5 hover:border-[#9AA3AE] dark:hover:border-[#4B586B] transition-colors">
+              <div className="text-xs font-medium text-[#44474B] dark:text-[#B8C1CE] mb-2">
                 {t('Affected pickers', 'الـ Pickers المتأثرين')}
               </div>
-              <div className="text-[28px] leading-none font-semibold text-[#0F1111] tabular-nums tracking-tight">
+              <div className="font-heading text-[30px] sm:text-[32px] leading-none font-bold text-[#151C24] dark:text-[#F1F5F9] tabular-nums tracking-tight">
                 {summary.uniquePickers.toLocaleString()}
               </div>
-              <div className="text-xs text-[#6B7280] mt-2 truncate tabular-nums">
+              <div className="text-xs text-[#44474B] dark:text-[#B8C1CE] mt-2.5 truncate tabular-nums">
                 {summary.topPickers[0] ? (
                   <>
                     {t('Top:', 'الأعلى:')}{' '}
-                    <span className="font-mono text-[#0F1111]">{summary.topPickers[0].picker}</span>{' '}
+                    <span className="font-mono font-semibold text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                      {summary.topPickers[0].picker}
+                    </span>{' '}
                     ({summary.topPickers[0].count})
                   </>
                 ) : (
@@ -536,26 +541,26 @@ export function StatsView({
               </div>
             </div>
 
-            <div className="card-surface rounded-lg p-4 hover:border-[#BFC8D1] transition-colors">
-              <div className="text-xs font-medium text-[#565959] mb-1.5">
+            <div className="card-surface rounded-[24px] p-5 hover:border-[#9AA3AE] dark:hover:border-[#4B586B] transition-colors">
+              <div className="text-xs font-medium text-[#44474B] dark:text-[#B8C1CE] mb-2">
                 {t('Affected products', 'المنتجات المتأثرة')}
               </div>
-              <div className="text-[28px] leading-none font-semibold text-[#0F1111] tabular-nums tracking-tight">
+              <div className="font-heading text-[30px] sm:text-[32px] leading-none font-bold text-[#151C24] dark:text-[#F1F5F9] tabular-nums tracking-tight">
                 {summary.uniqueProducts.toLocaleString()}
               </div>
-              <div className="text-xs text-[#6B7280] mt-2 tabular-nums">
+              <div className="text-xs text-[#44474B] dark:text-[#B8C1CE] mt-2.5 tabular-nums">
                 {summary.repeatAsinCount} {t('repeat ASINs (2+)', 'منتجات متكررة (2+)')}
               </div>
             </div>
 
-            <div className="card-surface rounded-lg p-4 hover:border-[#BFC8D1] transition-colors">
-              <div className="text-xs font-medium text-[#565959] mb-1.5">
+            <div className="card-surface rounded-[24px] p-5 hover:border-[#9AA3AE] dark:hover:border-[#4B586B] transition-colors">
+              <div className="text-xs font-medium text-[#44474B] dark:text-[#B8C1CE] mb-2">
                 {t('Days tracked', 'الأيام المتسجلة')}
               </div>
-              <div className="text-[28px] leading-none font-semibold text-[#0F1111] tabular-nums tracking-tight">
+              <div className="font-heading text-[30px] sm:text-[32px] leading-none font-bold text-[#151C24] dark:text-[#F1F5F9] tabular-nums tracking-tight">
                 {summary.daysCovered.toLocaleString()}
               </div>
-              <div className="text-xs text-[#6B7280] mt-2 truncate tabular-nums">
+              <div className="text-xs text-[#44474B] dark:text-[#B8C1CE] mt-2.5 truncate tabular-nums">
                 {summary.peakDay
                   ? `${t('Peak:', 'الذروة:')} ${summary.peakDay.display} (${summary.peakDay.count})`
                   : '—'}
@@ -563,50 +568,49 @@ export function StatsView({
             </div>
           </div>
 
-          {/* Daily Trend Chart */}
+          {/* Daily Trend Chart — Solid Card */}
           {summary.dailyTrend.length > 0 && (
-            <section className="card-surface rounded-lg p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <section className="card-surface rounded-[24px] p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#0F1111]">
+                  <h3 className="font-heading text-[16px] font-bold text-[#151C24] dark:text-[#F1F5F9]">
                     {t('Daily trend', 'التوزيع اليومي')}
                   </h3>
-                  <p className="text-[11px] text-[#6B7280]">
+                  <p className="text-xs text-[#44474B] dark:text-[#B8C1CE] mt-0.5">
                     {t(
                       'All unique Concession lines tracked from your uploads — duplicates skipped automatically.',
                       'كل سطور الـ Concession الفريدة من الملفات اللي رفعتها — المكرر بيتشال لوحده.',
                     )}
                   </p>
                 </div>
-                <div className="flex items-center gap-3 text-xs text-[#565959] tabular-nums">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
                   {statsStore.duplicatesSkipped > 0 && (
-                    <span>
+                    <span className="text-[#44474B] dark:text-[#B8C1CE] font-medium">
                       {statsStore.duplicatesSkipped.toLocaleString()}{' '}
                       {t('duplicates skipped', 'مكرر اتشال')}
                     </span>
                   )}
                   {summary.matchRatePct !== null && (
-                    <span>
-                      {t('Match rate:', 'نسبة المطابقة:')}{' '}
-                      <strong className="text-[#067D62]">{summary.matchRatePct}%</strong>
+                    <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#E6F4EA] dark:bg-[#0F3D29] text-[#146C2E] dark:text-[#A7F3D0] font-semibold">
+                      {t('Match rate:', 'نسبة المطابقة:')} {summary.matchRatePct}%
                     </span>
                   )}
                 </div>
               </div>
 
-              <div ref={trendScrollRef} className="overflow-x-auto pb-1">
-                <div className="relative pt-5 pb-6 min-w-full w-max">
+              <div ref={trendScrollRef} className="overflow-x-auto pb-2">
+                <div className="relative pt-6 pb-6 min-w-full w-max">
                   {/* Subtle horizontal grid lines */}
-                  <div className="absolute inset-x-0 top-5 bottom-6 pointer-events-none flex flex-col justify-between">
-                    <div className="border-t border-dashed border-[#E5E8EC]" />
-                    <div className="border-t border-dashed border-[#E5E8EC]" />
-                    <div className="border-t border-dashed border-[#E5E8EC]" />
-                    <div className="border-t border-[#D7DDE2]" />
+                  <div className="absolute inset-x-0 top-6 bottom-6 pointer-events-none flex flex-col justify-between">
+                    <div className="border-t border-dashed border-[#E2E6EC] dark:border-[#263140]" />
+                    <div className="border-t border-dashed border-[#E2E6EC] dark:border-[#263140]" />
+                    <div className="border-t border-dashed border-[#E2E6EC] dark:border-[#263140]" />
+                    <div className="border-t border-[#C5C6CB] dark:border-[#364152]" />
                   </div>
 
                   <div
-                    className={`relative flex items-end h-36 px-1 ${
-                      isDenseTrend ? 'gap-[3px]' : 'gap-2.5'
+                    className={`relative flex items-end h-40 px-1 ${
+                      isDenseTrend ? 'gap-[4px]' : 'gap-3'
                     }`}
                   >
                     {summary.dailyTrend.map((day, idx) => {
@@ -626,25 +630,25 @@ export function StatsView({
                         return (
                           <div
                             key={day.iso}
-                            className={`flex flex-col items-center justify-end w-2 h-full group relative shrink-0 ${
-                              isMonthStart && idx > 0 ? 'ms-2' : ''
+                            className={`flex flex-col items-center justify-end w-2.5 h-full group relative shrink-0 ${
+                              isMonthStart && idx > 0 ? 'ms-2.5' : ''
                             }`}
                             title={`${day.display} — ${day.count} (${share}%)`}
                           >
                             {isMonthStart && idx > 0 && (
                               <div
-                                className="absolute -start-1.5 top-0 bottom-0 border-s border-dashed border-[#D7DDE2] pointer-events-none"
+                                className="absolute -start-1.5 top-0 bottom-0 border-s border-dashed border-[#C5C6CB] dark:border-[#364152] pointer-events-none"
                                 aria-hidden="true"
                               />
                             )}
                             {isPeak && (
-                              <span className="text-[10px] font-semibold text-[#C7511F] tabular-nums mb-0.5 absolute -top-4 whitespace-nowrap">
+                              <span className="text-[11px] font-bold text-[#B85200] dark:text-[#FFBD59] tabular-nums mb-0.5 absolute -top-5 whitespace-nowrap">
                                 {day.count}
                               </span>
                             )}
                             <div className="w-full flex-1 flex items-end justify-center">
                               <div
-                                className={`w-1.5 rounded-t-[2px] transition-colors ${
+                                className={`w-2 rounded-t-[4px] transition-colors ${
                                   isPeak
                                     ? 'bg-[#E47911] group-hover:bg-[#C7511F]'
                                     : 'bg-[#FF9900] group-hover:bg-[#E47911]'
@@ -654,7 +658,7 @@ export function StatsView({
                             </div>
                             {isMonthStart && (
                               <span
-                                className="absolute -bottom-5 start-0 text-[10px] font-medium text-[#565959] whitespace-nowrap"
+                                className="absolute -bottom-5 start-0 text-[11px] font-medium text-[#44474B] dark:text-[#B8C1CE] whitespace-nowrap"
                                 dir="ltr"
                               >
                                 {shortMonth}
@@ -670,12 +674,12 @@ export function StatsView({
                           className="flex flex-col items-center justify-end w-10 sm:w-12 h-full group relative shrink-0"
                           title={`${day.display} — ${day.count} (${share}%)`}
                         >
-                          <span className="text-[10px] sm:text-[11px] font-semibold text-[#0F1111] tabular-nums mb-1">
+                          <span className="text-[11px] font-semibold text-[#151C24] dark:text-[#F1F5F9] tabular-nums mb-1">
                             {day.count}
                           </span>
                           <div className="w-full flex-1 flex items-end justify-center">
                             <div
-                              className={`w-6 sm:w-7 rounded-t-[3px] transition-colors ${
+                              className={`w-6 sm:w-7 rounded-t-[6px] transition-colors ${
                                 isPeak
                                   ? 'bg-[#E47911] group-hover:bg-[#C7511F]'
                                   : 'bg-[#FF9900] group-hover:bg-[#E47911]'
@@ -684,7 +688,7 @@ export function StatsView({
                             />
                           </div>
                           <span
-                            className="absolute -bottom-5 text-[10px] text-[#565959] whitespace-nowrap tabular-nums"
+                            className="absolute -bottom-5 text-[11px] text-[#44474B] dark:text-[#B8C1CE] whitespace-nowrap tabular-nums"
                             dir="ltr"
                           >
                             {day.display.slice(0, 6)}
@@ -698,25 +702,25 @@ export function StatsView({
             </section>
           )}
 
-          {/* Top Pickers & Top Products */}
+          {/* Top Pickers & Top Products — Solid Cards with ranked rounded-2xl rows */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
             {/* Top Pickers */}
-            <section className="card-surface rounded-lg p-5 flex flex-col">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="text-sm font-semibold text-[#0F1111]">
+            <section className="card-surface rounded-[24px] p-5 sm:p-6 flex flex-col">
+              <div className="flex items-center justify-between gap-2 mb-3.5">
+                <h3 className="font-heading text-[16px] font-bold text-[#151C24] dark:text-[#F1F5F9]">
                   {t('Top pickers', 'أكثر الـ Pickers')}
                 </h3>
-                <span className="text-[11px] text-[#6B7280]">
+                <span className="text-xs text-[#44474B] dark:text-[#B8C1CE]">
                   {t('Click row for orders', 'دوس عشان تشوف أمثلة')}
                 </span>
               </div>
 
               {summary.topPickers.length === 0 ? (
-                <p className="text-xs text-[#565959] py-8 text-center">
+                <p className="text-xs sm:text-[13px] text-[#44474B] dark:text-[#B8C1CE] py-10 text-center">
                   {t('No picker logins found in this period.', 'لا توجد أسماء Pickers في هذه الفترة.')}
                 </p>
               ) : (
-                <div className="divide-y divide-[#F0F2F4]">
+                <div className="space-y-2">
                   {visiblePickers.map((item, idx) => {
                     const barPct = Math.max(4, Math.round((item.count / maxPicker) * 100));
                     return (
@@ -730,35 +734,42 @@ export function StatsView({
                             label: item.picker,
                           })
                         }
-                        className="w-full text-start py-2.5 px-2 -mx-2 rounded-md hover:bg-[#F7F9FB] transition-colors space-y-1.5 group"
+                        className="spring-press w-full text-start p-3 rounded-2xl bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#E2E6EC] dark:border-[#263140] hover:border-[#FF9900]/70 hover:bg-[#FFEEE0]/35 dark:hover:bg-[#2A2216] space-y-2 group"
                       >
-                        <div className="flex items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center justify-between gap-3 text-xs sm:text-[13px]">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-5 text-[#7B8289] tabular-nums text-end shrink-0">
+                            <span className="w-5 text-[#44474B] dark:text-[#B8C1CE] tabular-nums text-end shrink-0 text-xs font-medium">
                               {idx + 1}.
                             </span>
-                            <span className="font-mono font-semibold text-[#0F1111] truncate" dir="ltr">
+                            <span
+                              className="font-mono font-semibold text-[#151C24] dark:text-[#F1F5F9] truncate"
+                              dir="ltr"
+                            >
                               {item.picker}
                             </span>
                             {item.topReason && (
                               <span
-                                className="text-[11px] text-[#6B7280] truncate hidden sm:inline"
+                                className="text-[11px] text-[#44474B] dark:text-[#B8C1CE] truncate hidden sm:inline"
                                 dir="ltr"
                               >
                                 · {item.topReason}
                               </span>
                             )}
                           </div>
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums shrink-0">
-                            <strong className="text-[#0F1111]">{item.count}</strong>
-                            <span className="text-[#6B7280]">({item.sharePct}%)</span>
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums shrink-0 text-xs">
+                            <strong className="text-[#151C24] dark:text-[#F1F5F9] font-semibold">
+                              {item.count}
+                            </strong>
+                            <span className="text-[#44474B] dark:text-[#B8C1CE]">
+                              ({item.sharePct}%)
+                            </span>
                             <ChevronRight
-                              className="w-3.5 h-3.5 text-[#B5BEC6] group-hover:text-[#0F1111] rtl:rotate-180"
+                              className="w-3.5 h-3.5 text-[#8D95A0] group-hover:text-[#151C24] dark:group-hover:text-white rtl:rotate-180"
                               aria-hidden="true"
                             />
                           </span>
                         </div>
-                        <div className="h-1.5 w-full bg-[#EEF1F3] rounded-full overflow-hidden">
+                        <div className="h-1.5 w-full bg-[#E2E6EC] dark:bg-[#263140] rounded-full overflow-hidden">
                           <div
                             className="h-full bg-[#FF9900] rounded-full"
                             style={{ width: `${barPct}%` }}
@@ -768,11 +779,11 @@ export function StatsView({
                     );
                   })}
                   {summary.topPickers.length > 15 && (
-                    <div className="pt-2.5 text-center">
+                    <div className="pt-2 text-center">
                       <button
                         type="button"
                         onClick={() => setShowAllPickers((v) => !v)}
-                        className="text-xs font-medium text-[#007185] hover:text-[#C7511F] hover:underline"
+                        className="spring-press h-8 px-4 rounded-full bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] text-xs font-semibold text-[#151C24] dark:text-[#F1F5F9] hover:border-[#FF9900]"
                       >
                         {showAllPickers
                           ? t('Show top 15', 'عرض أول 15 فقط')
@@ -788,22 +799,22 @@ export function StatsView({
             </section>
 
             {/* Top Products */}
-            <section className="card-surface rounded-lg p-5 flex flex-col">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="text-sm font-semibold text-[#0F1111]">
+            <section className="card-surface rounded-[24px] p-5 sm:p-6 flex flex-col">
+              <div className="flex items-center justify-between gap-2 mb-3.5">
+                <h3 className="font-heading text-[16px] font-bold text-[#151C24] dark:text-[#F1F5F9]">
                   {t('Top products', 'أكثر المنتجات')}
                 </h3>
-                <span className="text-[11px] text-[#6B7280]">
+                <span className="text-xs text-[#44474B] dark:text-[#B8C1CE]">
                   {t('Click row for orders', 'دوس عشان تشوف أمثلة')}
                 </span>
               </div>
 
               {summary.topProducts.length === 0 ? (
-                <p className="text-xs text-[#565959] py-8 text-center">
+                <p className="text-xs sm:text-[13px] text-[#44474B] dark:text-[#B8C1CE] py-10 text-center">
                   {t('No products found in this period.', 'لا توجد منتجات في هذه الفترة.')}
                 </p>
               ) : (
-                <div className="divide-y divide-[#F0F2F4]">
+                <div className="space-y-2">
                   {summary.topProducts.map((item, idx) => {
                     const barPct = Math.max(4, Math.round((item.count / maxProduct) * 100));
                     return (
@@ -818,35 +829,45 @@ export function StatsView({
                             sub: item.asin,
                           })
                         }
-                        className="w-full text-start py-2.5 px-2 -mx-2 rounded-md hover:bg-[#F7F9FB] transition-colors space-y-1.5 group"
+                        className="spring-press w-full text-start p-3 rounded-2xl bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#E2E6EC] dark:border-[#263140] hover:border-[#8D95A0] dark:hover:border-[#64748B] space-y-2 group"
                       >
-                        <div className="flex items-center justify-between gap-3 text-xs">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-5 text-[#7B8289] tabular-nums text-end shrink-0">
+                        <div className="flex items-center justify-between gap-3 text-xs sm:text-[13px]">
+                          <div className="flex items-start gap-2 min-w-0">
+                            <span className="w-5 text-[#44474B] dark:text-[#B8C1CE] tabular-nums text-end shrink-0 text-xs font-medium mt-0.5">
                               {idx + 1}.
                             </span>
                             <div className="min-w-0">
-                              <div className="text-[#0F1111] font-medium truncate" title={item.product}>
+                              <div
+                                className="text-[#151C24] dark:text-[#F1F5F9] font-semibold truncate"
+                                title={item.product}
+                              >
                                 {item.product}
                               </div>
-                              <div className="text-[11px] font-mono text-[#6B7280]" dir="ltr">
+                              <div
+                                className="text-[11px] font-mono text-[#44474B] dark:text-[#B8C1CE] mt-0.5"
+                                dir="ltr"
+                              >
                                 {item.asin} · {item.pickersCount}{' '}
                                 {t('picker(s)', 'Picker')}
                               </div>
                             </div>
                           </div>
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums shrink-0">
-                            <strong className="text-[#0F1111]">{item.count}</strong>
-                            <span className="text-[#6B7280]">({item.sharePct}%)</span>
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums shrink-0 text-xs">
+                            <strong className="text-[#151C24] dark:text-[#F1F5F9] font-semibold">
+                              {item.count}
+                            </strong>
+                            <span className="text-[#44474B] dark:text-[#B8C1CE]">
+                              ({item.sharePct}%)
+                            </span>
                             <ChevronRight
-                              className="w-3.5 h-3.5 text-[#B5BEC6] group-hover:text-[#0F1111] rtl:rotate-180"
+                              className="w-3.5 h-3.5 text-[#8D95A0] group-hover:text-[#151C24] dark:group-hover:text-white rtl:rotate-180"
                               aria-hidden="true"
                             />
                           </span>
                         </div>
-                        <div className="h-1.5 w-full bg-[#EEF1F3] rounded-full overflow-hidden">
+                        <div className="h-1.5 w-full bg-[#E2E6EC] dark:bg-[#263140] rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-[#232F3E] rounded-full"
+                            className="h-full bg-[#131A22] dark:bg-[#CBD5E1] rounded-full"
                             style={{ width: `${barPct}%` }}
                           />
                         </div>
@@ -860,16 +881,17 @@ export function StatsView({
 
           {/* Concession Reasons Breakdown (hidden when archive has no reason column) */}
           {summary.topReasons.length > 0 && hasRealReasons && (
-            <section className="card-surface rounded-lg p-5">
-              <div className="flex items-center justify-between gap-2 mb-3.5">
-                <h3 className="text-sm font-semibold text-[#0F1111]">
+            <section className="card-surface rounded-[24px] p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h3 className="font-heading text-[16px] font-bold text-[#151C24] dark:text-[#F1F5F9]">
                   {t('Breakdown by reason', 'التوزيع حسب السبب')}
                 </h3>
-                <span className="text-[11px] text-[#6B7280] tabular-nums">
-                  {t('Click any reason for sample rows', 'دوس على أي سبب عشان تشوف أمثلة')} · {summary.topReasons.length}
+                <span className="text-xs text-[#44474B] dark:text-[#B8C1CE] tabular-nums">
+                  {t('Click any reason for sample rows', 'دوس على أي سبب عشان تشوف أمثلة')} ·{' '}
+                  {summary.topReasons.length}
                 </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {summary.topReasons.map((r) => {
                   const barPct = Math.max(4, Math.round((r.count / maxReason) * 100));
                   return (
@@ -883,20 +905,28 @@ export function StatsView({
                           label: r.reason,
                         })
                       }
-                      className="text-start py-1.5 px-2 -mx-2 rounded-md hover:bg-[#F7F9FB] transition-colors space-y-1 group"
+                      className="spring-press text-start p-3 rounded-2xl bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#E2E6EC] dark:border-[#263140] hover:border-[#146C2E]/60 dark:hover:border-[#34D399]/60 space-y-2 group"
                     >
-                      <div className="flex items-center justify-between gap-3 text-xs">
-                        <span className="text-[#0F1111] truncate" dir="ltr" title={r.reason}>
+                      <div className="flex items-center justify-between gap-3 text-xs sm:text-[13px]">
+                        <span
+                          className="text-[#151C24] dark:text-[#F1F5F9] font-medium truncate"
+                          dir="ltr"
+                          title={r.reason}
+                        >
                           {r.reason}
                         </span>
-                        <span className="whitespace-nowrap tabular-nums shrink-0">
-                          <strong className="text-[#0F1111]">{r.count}</strong>{' '}
-                          <span className="text-[#6B7280]">({r.sharePct}%)</span>
+                        <span className="whitespace-nowrap tabular-nums shrink-0 text-xs">
+                          <strong className="text-[#151C24] dark:text-[#F1F5F9] font-semibold">
+                            {r.count}
+                          </strong>{' '}
+                          <span className="text-[#44474B] dark:text-[#B8C1CE]">
+                            ({r.sharePct}%)
+                          </span>
                         </span>
                       </div>
-                      <div className="h-1.5 w-full bg-[#EEF1F3] rounded-full overflow-hidden">
+                      <div className="h-1.5 w-full bg-[#E2E6EC] dark:bg-[#263140] rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-[#067D62] rounded-full"
+                          className="h-full bg-[#146C2E] dark:bg-[#34D399] rounded-full"
                           style={{ width: `${barPct}%` }}
                         />
                       </div>
@@ -909,30 +939,31 @@ export function StatsView({
         </>
       )}
 
-      {/* Drill-down Orders Modal */}
+      {/* Drill-down Orders Modal — Liquid Glass shell with SOLID inner table (Mockup 6) */}
       {drilldown && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="animate-backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-[#0D1218]/45 backdrop-blur-[4px] p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDrilldown(null);
           }}
         >
-          <div className="w-full max-w-4xl bg-white border border-[#D7DDE2] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[82vh]">
-            <div className="px-5 py-3.5 bg-[#F7F8FA] border-b border-[#D7DDE2] flex items-center justify-between gap-3 shrink-0">
+          <div className="animate-modal-pop w-full max-w-4xl glass-modal rounded-[24px] overflow-hidden flex flex-col max-h-[85vh] text-[#151C24] dark:text-[#F1F5F9]">
+            <div className="px-5 sm:px-6 pt-5 pb-4 flex items-start justify-between gap-3 shrink-0">
               <div className="min-w-0">
-                <h3 className="text-[15px] font-semibold text-[#0F1111] truncate">
+                <h3 className="font-heading text-[18px] sm:text-[20px] font-bold tracking-tight text-[#151C24] dark:text-[#F1F5F9] truncate">
                   {drilldown.label}
                 </h3>
-                <div className="text-xs text-[#565959] tabular-nums flex items-center gap-2">
+                <div className="text-xs sm:text-[13px] text-[#44474B] dark:text-[#B8C1CE] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
                   {drilldown.kind === 'product' && drilldown.sub && (
-                    <span className="font-mono" dir="ltr">
+                    <span className="font-mono font-medium" dir="ltr">
                       {drilldown.sub} ·
                     </span>
                   )}
                   <span>
-                    {drilldownRows.length} {t('sample row(s) from saved stats', 'مثال من الداتا المحفوظة')}
+                    {drilldownRows.length}{' '}
+                    {t('sample row(s) from saved stats', 'مثال من الداتا المحفوظة')}
                   </span>
                   <span>· {activePeriodDisplay}</span>
                 </div>
@@ -941,89 +972,124 @@ export function StatsView({
                 type="button"
                 onClick={() => setDrilldown(null)}
                 aria-label={t('Close', 'اقفل')}
-                className="p-1 text-[#565959] hover:text-[#0F1111] rounded"
+                className="spring-press w-9 h-9 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-white hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] inline-flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="overflow-auto flex-1">
-              <table className="w-full text-xs border-collapse min-w-[680px]">
-                <thead>
-                  <tr className="bg-[#FAFAFB] border-b border-[#D7DDE2] text-[#565959] font-semibold sticky top-0">
-                    <th className="px-3 py-2.5 text-start whitespace-nowrap">Date</th>
-                    <th className="px-3 py-2.5 text-start whitespace-nowrap">Order ID</th>
-                    <th className="px-3 py-2.5 text-start whitespace-nowrap">ASIN</th>
-                    <th className="px-3 py-2.5 text-start whitespace-nowrap">Product</th>
-                    <th className="px-3 py-2.5 text-start whitespace-nowrap">Reason</th>
-                    <th className="px-3 py-2.5 text-start whitespace-nowrap">Picker</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EFF2F4]">
-                  {drilldownRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-xs text-[#565959]">
-                        {t('No saved rows found for this selection.', 'مفيش أمثلة متسجلة للاختيار ده.')}
-                      </td>
+            <div className="px-5 sm:px-6 pb-5 flex-1 min-h-0 flex flex-col">
+              <div className="rounded-2xl bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] overflow-auto flex-1">
+                <table className="w-full text-xs sm:text-[13px] border-collapse min-w-[680px]">
+                  <thead>
+                    <tr className="bg-[#F8FAFC] dark:bg-[#1A222C] border-b border-[#E2E6EC] dark:border-[#263140] text-[#44474B] dark:text-[#B8C1CE] font-semibold sticky top-0 z-10">
+                      <th className="px-3.5 py-2.5 text-start whitespace-nowrap">Date</th>
+                      <th className="px-3.5 py-2.5 text-start whitespace-nowrap">Order ID</th>
+                      <th className="px-3.5 py-2.5 text-start whitespace-nowrap">ASIN</th>
+                      <th className="px-3.5 py-2.5 text-start whitespace-nowrap">Product</th>
+                      <th className="px-3.5 py-2.5 text-start whitespace-nowrap">Reason</th>
+                      <th className="px-3.5 py-2.5 text-start whitespace-nowrap">Picker</th>
                     </tr>
-                  ) : (
-                    drilldownRows.map((row) => (
-                      <tr key={row.key} className="hover:bg-[#F7F9FB]">
-                        <td className="px-3 py-2 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
-                          {formatDisplayDate(row.shipIso)}
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap font-mono" dir="ltr">
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyId(row.orderId)}
-                            title={t('Click to copy Order ID', 'دوس عشان تنسخ Order ID')}
-                            className="inline-flex items-center gap-1 hover:text-[#007185]"
-                          >
-                            <span>{row.orderId || '—'}</span>
-                            {copiedId === row.orderId && (
-                              <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
-                            )}
-                          </button>
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                          {row.asin || '—'}
-                        </td>
-                        <td className="px-3 py-2 max-w-[240px] truncate text-[#0F1111]" title={row.product}>
-                          {row.product || '—'}
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-[#0F1111]" dir="ltr">
-                          {row.concessionReason || '—'}
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                          {row.picker || '—'}
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E6EC] dark:divide-[#263140]">
+                    {drilldownRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-4 py-12 text-center text-xs sm:text-[13px] text-[#44474B] dark:text-[#B8C1CE]"
+                        >
+                          {t(
+                            'No saved rows found for this selection.',
+                            'مفيش أمثلة متسجلة للاختيار ده.',
+                          )}
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      drilldownRows.map((row) => (
+                        <tr
+                          key={row.key}
+                          className="hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C] transition-colors"
+                        >
+                          <td
+                            className="px-3.5 py-2.5 whitespace-nowrap font-mono text-xs tabular-nums text-[#151C24] dark:text-[#F1F5F9]"
+                            dir="ltr"
+                          >
+                            {formatDisplayDate(row.shipIso)}
+                          </td>
+                          <td
+                            className="px-3.5 py-2.5 whitespace-nowrap font-mono text-xs font-medium text-[#151C24] dark:text-[#F1F5F9]"
+                            dir="ltr"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyId(row.orderId)}
+                              title={t('Click to copy Order ID', 'دوس عشان تنسخ Order ID')}
+                              className="inline-flex items-center gap-1 hover:text-[#E47911] dark:hover:text-[#FF9900]"
+                            >
+                              <span>{row.orderId || '—'}</span>
+                              {copiedId === row.orderId && (
+                                <Check
+                                  className="w-3.5 h-3.5 text-[#146C2E] dark:text-[#A7F3D0]"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          </td>
+                          <td
+                            className="px-3.5 py-2.5 whitespace-nowrap font-mono text-xs text-[#151C24] dark:text-[#F1F5F9]"
+                            dir="ltr"
+                          >
+                            {row.asin || '—'}
+                          </td>
+                          <td
+                            className="px-3.5 py-2.5 max-w-[240px] truncate text-[#151C24] dark:text-[#F1F5F9]"
+                            title={row.product}
+                          >
+                            {row.product || '—'}
+                          </td>
+                          <td
+                            className="px-3.5 py-2.5 whitespace-nowrap font-mono text-xs text-[#151C24] dark:text-[#F1F5F9]"
+                            dir="ltr"
+                          >
+                            {row.concessionReason || '—'}
+                          </td>
+                          <td
+                            className="px-3.5 py-2.5 whitespace-nowrap font-mono text-xs text-[#151C24] dark:text-[#F1F5F9]"
+                            dir="ltr"
+                          >
+                            {row.picker || '—'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Upload History & Undo Modal */}
+      {/* Upload History & Undo Modal — Liquid Glass shell with SOLID inner list */}
       {historyOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="animate-backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-[#0D1218]/45 backdrop-blur-[4px] p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
             if (e.target === e.currentTarget) setHistoryOpen(false);
           }}
         >
-          <div className="w-full max-w-2xl bg-white border border-[#D7DDE2] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
-            <div className="px-5 py-3.5 bg-[#F7F8FA] border-b border-[#D7DDE2] flex items-center justify-between gap-3 shrink-0">
+          <div className="animate-modal-pop w-full max-w-2xl glass-modal rounded-[24px] overflow-hidden flex flex-col max-h-[82vh] text-[#151C24] dark:text-[#F1F5F9]">
+            <div className="px-5 sm:px-6 pt-5 pb-4 flex items-start justify-between gap-3 shrink-0">
               <div>
-                <h3 className="text-[15px] font-semibold text-[#0F1111]">
-                  {t('Upload history', 'سجل الرفعات')} · {branch}
+                <h3 className="font-heading text-[18px] sm:text-[20px] font-bold tracking-tight text-[#151C24] dark:text-[#F1F5F9]">
+                  {t('Upload history', 'سجل الرفعات')}{' '}
+                  <span className="font-mono text-sm font-medium text-[#44474B] dark:text-[#B8C1CE]" dir="ltr">
+                    · {branch}
+                  </span>
                 </h3>
-                <p className="text-xs text-[#565959]">
+                <p className="text-xs sm:text-[13px] text-[#44474B] dark:text-[#B8C1CE] mt-0.5">
                   {t(
                     'Undo any mistaken upload to remove the lines it added.',
                     'تقدر تتراجع عن أي رفعة غلط وتمسح السطور اللي أضافتها.',
@@ -1034,48 +1100,61 @@ export function StatsView({
                 type="button"
                 onClick={() => setHistoryOpen(false)}
                 aria-label={t('Close', 'إغلاق')}
-                className="p-1 text-[#565959] hover:text-[#0F1111] rounded"
+                className="spring-press w-9 h-9 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-white hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] inline-flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="overflow-auto flex-1 divide-y divide-[#EFF2F4]">
-              {uploadLogs.map((log) => (
-                <div
-                  key={log.batchId}
-                  className={`px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
-                    log.status === 'undone' ? 'opacity-60 bg-[#FAFAFB]' : ''
-                  }`}
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="font-medium text-[#0F1111] truncate" title={log.fileName}>
-                      {log.fileName}
-                    </div>
-                    <div className="text-[11px] text-[#565959] tabular-nums">
-                      +{log.addedCount} {t('added', 'جديد')} · {log.duplicateCount}{' '}
-                      {t('dup', 'مكرر')}
-                      {log.enrichedCount > 0 ? ` · ${log.enrichedCount} ${t('enriched', 'مُكمّل')}` : ''}
-                      {log.dateConflictCount > 0
-                        ? ` · ${log.dateConflictCount} ${t('date shift', 'تاريخ مختلف')}`
-                        : ''}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {log.status === 'undone' ? (
-                      <span className="text-[11px] text-[#7B8289]">{t('Undone', 'تم التراجع')}</span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onUndoBatch(log.batchId)}
-                        className="h-7 px-2.5 rounded bg-white border border-[#D7DDE2] hover:bg-[#FFF3F0] hover:border-[#F5C2C7] text-[#B12704] font-medium inline-flex items-center gap-1 whitespace-nowrap"
+
+            <div className="px-5 sm:px-6 pb-5 flex-1 min-h-0 flex flex-col">
+              <div className="rounded-2xl bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] overflow-auto flex-1 divide-y divide-[#E2E6EC] dark:divide-[#263140]">
+                {uploadLogs.map((log) => (
+                  <div
+                    key={log.batchId}
+                    className={`px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-[13px] ${
+                      log.status === 'undone'
+                        ? 'opacity-65 bg-[#F8FAFC] dark:bg-[#1A222C]'
+                        : 'hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C]'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div
+                        className="font-semibold text-[#151C24] dark:text-[#F1F5F9] truncate"
+                        title={log.fileName}
+                        dir="ltr"
                       >
-                        <Undo2 className="w-3 h-3" aria-hidden="true" />
-                        <span>{t('Undo', 'تراجع')}</span>
-                      </button>
-                    )}
+                        {log.fileName}
+                      </div>
+                      <div className="text-xs text-[#44474B] dark:text-[#B8C1CE] tabular-nums">
+                        +{log.addedCount} {t('added', 'جديد')} · {log.duplicateCount}{' '}
+                        {t('dup', 'مكرر')}
+                        {log.enrichedCount > 0
+                          ? ` · ${log.enrichedCount} ${t('enriched', 'مُكمّل')}`
+                          : ''}
+                        {log.dateConflictCount > 0
+                          ? ` · ${log.dateConflictCount} ${t('date shift', 'تاريخ مختلف')}`
+                          : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {log.status === 'undone' ? (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#E8ECF2] dark:bg-[#263140] text-[#44474B] dark:text-[#B8C1CE] text-[11px] font-semibold">
+                          {t('Undone', 'تم التراجع')}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onUndoBatch(log.batchId)}
+                          className="spring-press h-8 px-3.5 rounded-full bg-[#FFDAD6]/75 dark:bg-[#5C1414] border border-[#BA1A1A]/25 dark:border-[#FECACA]/25 hover:bg-[#FFDAD6] dark:hover:bg-[#7A1B1B] text-[#BA1A1A] dark:text-[#FECACA] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t('Undo', 'تراجع')}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         </div>

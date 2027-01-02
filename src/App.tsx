@@ -167,8 +167,15 @@ export function App() {
         setClearMenuOpen(false);
       }
     }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setClearMenuOpen(false);
+    }
     document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      window.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   // Initial IndexedDB hydration
@@ -1073,6 +1080,8 @@ export function App() {
         <div className="ambient-shape-navy" />
         <div className="ambient-shape-orange" />
         <div className="ambient-accent-ring" />
+        <div className="ambient-accent-chip" />
+        <div className="ambient-shape-bottom-left" />
         <div className="ambient-shape-bottom" />
       </div>
 
@@ -1116,7 +1125,7 @@ export function App() {
       )}
 
       {/* Main Single-Page Workspace */}
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4">
+      <main className="relative z-10 flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4">
         {!hydrating && authReady && firebaseUser && !canAccessActiveBranch && (
           <div className="animate-surface-enter px-4 py-3 rounded-2xl bg-[#FFDAD6] dark:bg-[#5C1414] border border-[#BA1A1A]/30 dark:border-[#FECACA]/25 text-xs sm:text-[13px] text-[#7F1111] dark:text-[#FECACA] flex flex-wrap items-center justify-between gap-2 shadow-sm">
             <div className="flex items-center gap-2 min-w-0">
@@ -1457,7 +1466,7 @@ export function App() {
             ) : (
               /* Files Loaded — Liquid Glass Floating Toolbar matching Mockup 2, 4, 10, 13 */
               <section
-                className={`animate-surface-enter rounded-[24px] overflow-visible transition-all duration-200 ${
+                className={`relative z-30 animate-surface-enter rounded-[24px] overflow-visible transition-all duration-200 ${
                   dragOver
                     ? 'bg-[#FFEEE0] dark:bg-[#2A1B08] border-2 border-dashed border-[#FF9900]'
                     : 'glass-toolbar'
@@ -1523,35 +1532,41 @@ export function App() {
                           <ChevronDown className="w-3 h-3" aria-hidden="true" />
                         </button>
                         {clearMenuOpen && (
-                          <div className="animate-surface-enter absolute end-0 mt-2 w-48 bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] rounded-2xl shadow-xl py-1.5 z-40 text-[13px]">
+                          <div
+                            role="menu"
+                            className="animate-surface-enter glass-menu absolute end-0 mt-2 w-48 rounded-2xl p-1.5 z-50 text-[13px]"
+                          >
                             <button
                               type="button"
+                              role="menuitem"
                               onClick={() => {
                                 setClearMenuOpen(false);
                                 setPendingClear('output');
                               }}
-                              className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9]"
+                              className="w-full px-3 py-2 text-start rounded-xl hover:bg-[#131A22]/8 dark:hover:bg-white/12 text-[#151C24] dark:text-[#F1F5F9] transition-colors"
                             >
                               {t('Clear results', 'مسح النتائج')}
                             </button>
                             <button
                               type="button"
+                              role="menuitem"
                               onClick={() => {
                                 setClearMenuOpen(false);
                                 setPendingClear('raw');
                               }}
-                              className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9]"
+                              className="w-full px-3 py-2 text-start rounded-xl hover:bg-[#131A22]/8 dark:hover:bg-white/12 text-[#151C24] dark:text-[#F1F5F9] transition-colors"
                             >
                               {t('Clear files', 'مسح الملفات')}
                             </button>
-                            <div className="my-1 border-t border-[#E2E6EC] dark:border-[#263140]" />
+                            <div className="my-1 border-t border-black/10 dark:border-white/12" />
                             <button
                               type="button"
+                              role="menuitem"
                               onClick={() => {
                                 setClearMenuOpen(false);
                                 setPendingClear('all');
                               }}
-                              className="w-full px-4 py-2 text-start hover:bg-[#FFDAD6] dark:hover:bg-[#5C1414] text-[#BA1A1A] dark:text-[#FECACA] font-semibold"
+                              className="w-full px-3 py-2 text-start rounded-xl hover:bg-[#FFDAD6] dark:hover:bg-[#5C1414] text-[#BA1A1A] dark:text-[#FECACA] font-semibold transition-colors"
                             >
                               {t('Clear all', 'مسح الكل')}
                             </button>
@@ -1754,7 +1769,7 @@ export function App() {
       </main>
 
       {/* Subtle Footer (outside tables/exporters — never included in copied or exported data) */}
-      <footer className="py-4 text-center text-xs text-[#44474B] dark:text-[#B8C1CE] select-none">
+      <footer className="relative z-10 py-4 text-center text-xs text-[#44474B] dark:text-[#B8C1CE] select-none">
         Powered by Ahmed Al-Basel
       </footer>
 

@@ -169,7 +169,7 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="animate-backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-[#0D1218]/45 backdrop-blur-[4px] p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
@@ -177,14 +177,17 @@ export function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl bg-white border border-[#D5D9D9] rounded-md shadow-xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div className="animate-modal-pop w-full max-w-2xl glass-modal rounded-[24px] overflow-hidden flex flex-col max-h-[88vh] text-[#151C24] dark:text-[#F1F5F9]">
         {/* Header */}
-        <div className="px-5 py-3 bg-[#F0F2F2] border-b border-[#D5D9D9] flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <h2 id="settings-modal-title" className="text-[15px] font-semibold text-[#0F1111]">
+        <div className="px-5 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
+            <h2
+              id="settings-modal-title"
+              className="font-heading text-[18px] sm:text-[20px] font-bold tracking-tight text-[#151C24] dark:text-[#F1F5F9]"
+            >
               {t('Settings', 'الإعدادات')}
             </h2>
-            <span className="text-xs font-mono text-[#565959]" dir="ltr">
+            <span className="text-xs sm:text-[13px] font-mono font-medium text-[#44474B] dark:text-[#B8C1CE]" dir="ltr">
               · {branch}
             </span>
           </div>
@@ -192,14 +195,14 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label={t('Close', 'إغلاق')}
-            className="p-1 text-[#565959] hover:text-[#0F1111] rounded"
+            className="spring-press w-9 h-9 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-white hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] inline-flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Tabs */}
-        <div className="px-5 border-b border-[#EAEDED] flex items-center gap-5 shrink-0 bg-white">
+        {/* Underline Tabs */}
+        <div className="px-5 sm:px-6 border-b border-black/10 dark:border-white/12 flex items-center gap-5 sm:gap-6 overflow-x-auto shrink-0">
           {tabs.map((item) => {
             const active = tab === item.id;
             return (
@@ -207,10 +210,10 @@ export function SettingsModal({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                className={`py-2.5 text-[13px] border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'border-[#FF9900] text-[#0F1111] font-semibold'
-                    : 'border-transparent text-[#565959] hover:text-[#0F1111]'
+                    ? 'border-[#FF9900] text-[#151C24] dark:text-[#F1F5F9] font-semibold'
+                    : 'border-transparent text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-white font-medium'
                 }`}
               >
                 {item.label}
@@ -220,13 +223,13 @@ export function SettingsModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 sm:py-5">
           {tab === 'reasons' && (
             <div className="space-y-3.5">
               {/* Unknown reasons banner if any exist in imported data */}
               {unknownReasons.length > 0 && (
-                <div className="p-3 bg-[#FFF8EB] border border-[#F0D194] rounded text-xs space-y-2">
-                  <div className="font-medium text-[#7A4F01]">
+                <div className="p-3.5 rounded-2xl bg-[#FFEEE0] dark:bg-[#4A2800] border border-[#F5B567] dark:border-[#B45309] text-xs space-y-2">
+                  <div className="font-semibold text-[#7A3E00] dark:text-[#FDE68A]">
                     {t(
                       `${unknownReasons.length} new reason(s) found in imported data:`,
                       `لقينا ${unknownReasons.length} سبب جديد في الملف:`,
@@ -238,7 +241,8 @@ export function SettingsModal({
                         key={ur}
                         type="button"
                         onClick={() => addCustomReason(ur, true)}
-                        className="h-6 px-2 bg-white border border-[#E5B85C] hover:bg-[#FF9900] text-[#0F1111] rounded inline-flex items-center gap-1 transition-colors"
+                        className="spring-press h-7 px-3 bg-white dark:bg-[#131A22] border border-[#F5B567] dark:border-[#FF9900] hover:bg-[#FF9900] hover:text-[#131A22] text-[#151C24] dark:text-[#F1F5F9] rounded-full font-medium inline-flex items-center gap-1"
+                        dir="ltr"
                       >
                         <Plus className="w-3 h-3" aria-hidden="true" />
                         <span>{ur}</span>
@@ -249,8 +253,8 @@ export function SettingsModal({
               )}
 
               {(config.newReasons?.length ?? 0) > 0 && (
-                <div className="p-3 bg-[#FFF8EB] border border-[#F0D194] rounded text-xs flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-[#7A4F01]">
+                <div className="p-3.5 rounded-2xl bg-[#FFEEE0] dark:bg-[#4A2800] border border-[#F5B567] dark:border-[#B45309] text-xs flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[#7A3E00] dark:text-[#FDE68A]">
                     {t(
                       `${config.newReasons!.length} auto-detected new reason(s) added as disabled. Toggle any reason to review and enable it.`,
                       `في ${config.newReasons!.length} سبب جديد اتضافوا متعطلين لوحدهم. راجعهم وشغّل اللي محتاجه.`,
@@ -259,7 +263,7 @@ export function SettingsModal({
                   <button
                     type="button"
                     onClick={() => onUpdateConfig({ ...config, newReasons: [] })}
-                    className="h-6 px-2 bg-white border border-[#E5B85C] hover:bg-[#FFF4E0] text-[#0F1111] rounded font-medium whitespace-nowrap"
+                    className="spring-press h-7 px-3 bg-white dark:bg-[#131A22] border border-[#F5B567] dark:border-[#FF9900] hover:bg-[#FFF4E0] dark:hover:bg-[#3A2200] text-[#151C24] dark:text-[#F1F5F9] rounded-full font-semibold whitespace-nowrap"
                   >
                     {t('Mark reviewed', 'تمام، اتراجعوا')}
                   </button>
@@ -268,9 +272,9 @@ export function SettingsModal({
 
               {/* Search + quick actions */}
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[160px]">
+                <div className="relative flex-1 min-w-[170px]">
                   <Search
-                    className="w-3.5 h-3.5 text-[#565959] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-4 h-4 text-[#44474B] dark:text-[#B8C1CE] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -278,7 +282,7 @@ export function SettingsModal({
                     value={reasonQuery}
                     onChange={(e) => setReasonQuery(e.target.value)}
                     placeholder={t('Filter reasons...', 'بحث في الأسباب...')}
-                    className="w-full h-8 ps-8 pe-2.5 text-xs bg-white border border-[#D5D9D9] rounded focus:outline-none focus:border-[#E47911]"
+                    className="w-full h-9 ps-9 pe-3.5 text-[13px] bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] rounded-full text-[#151C24] dark:text-[#F1F5F9] placeholder:text-[#44474B]/70 dark:placeholder:text-[#B8C1CE]/70 focus:outline-none focus:border-[#FF9900]"
                   />
                 </div>
                 <button
@@ -286,21 +290,21 @@ export function SettingsModal({
                   onClick={() =>
                     onUpdateConfig({ ...config, enabledReasons: [...DEFAULT_ENABLED_REASONS] })
                   }
-                  className="h-8 px-2.5 text-xs bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] rounded whitespace-nowrap"
+                  className="spring-press h-9 px-3.5 text-xs font-semibold bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] rounded-full whitespace-nowrap"
                 >
                   {t('Core (14)', 'الأساسية (14)')}
                 </button>
                 <button
                   type="button"
                   onClick={() => onUpdateConfig({ ...config, enabledReasons: [...knownList] })}
-                  className="h-8 px-2.5 text-xs bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] rounded whitespace-nowrap"
+                  className="spring-press h-9 px-3.5 text-xs font-semibold bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] rounded-full whitespace-nowrap"
                 >
                   {t('All', 'الكل')}
                 </button>
               </div>
 
-              {/* Reason checkboxes */}
-              <div className="border border-[#D5D9D9] rounded divide-y divide-[#EAEDED] max-h-64 overflow-y-auto">
+              {/* Reason checkboxes — SOLID card inside glass modal */}
+              <div className="rounded-2xl bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] divide-y divide-[#E2E6EC] dark:divide-[#263140] max-h-64 overflow-y-auto">
                 {filteredReasons.map((reason) => {
                   const norm = normalizeReason(reason);
                   const checked = enabledNormSet.has(norm);
@@ -310,26 +314,33 @@ export function SettingsModal({
                   return (
                     <label
                       key={reason}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-[#F7F8F8] cursor-pointer"
+                      className="flex items-center justify-between gap-2.5 px-4 py-2.5 text-xs sm:text-[13px] hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C] cursor-pointer transition-colors"
                     >
-                      <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="flex items-center gap-3 min-w-0">
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleReason(reason)}
-                          className="w-3.5 h-3.5 accent-[#FF9900] rounded shrink-0"
+                          className="w-4 h-4 accent-[#FF9900] rounded shrink-0"
                         />
-                        <span className="truncate text-[#0F1111]" dir="ltr">
+                        <span
+                          className="truncate text-[#151C24] dark:text-[#F1F5F9] font-medium"
+                          dir="ltr"
+                        >
                           {reason}
                         </span>
                       </span>
-                      <span className="flex items-center gap-2 shrink-0">
+                      <span className="flex items-center gap-1.5 shrink-0">
                         {isNew && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-[#FFF4E0] border border-[#E5B85C] text-[#7A4F01] rounded">
+                          <span className="px-2 py-0.5 text-[11px] font-semibold bg-[#FFEEE0] dark:bg-[#4A2800] border border-[#F5B567]/70 dark:border-[#B45309] text-[#7A3E00] dark:text-[#FDE68A] rounded-full">
                             {t('New', 'جديد')}
                           </span>
                         )}
-                        {isCore && <span className="text-[11px] text-[#565959]">{t('Core', 'أساسي')}</span>}
+                        {isCore && (
+                          <span className="px-2 py-0.5 text-[11px] font-medium bg-[#E8ECF2] dark:bg-[#1A222C] text-[#44474B] dark:text-[#B8C1CE] rounded-full">
+                            {t('Core', 'أساسي')}
+                          </span>
+                        )}
                         {isCustom && (
                           <button
                             type="button"
@@ -338,7 +349,7 @@ export function SettingsModal({
                               removeCustomReason(reason);
                             }}
                             aria-label={t('Remove custom reason', 'امسح السبب المضاف')}
-                            className="text-[#888C8C] hover:text-[#B12704]"
+                            className="p-1 rounded-full text-[#44474B] dark:text-[#B8C1CE] hover:text-[#BA1A1A] dark:hover:text-[#FECACA] hover:bg-[#FFDAD6]/60 dark:hover:bg-[#5C1414]/60"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
@@ -348,7 +359,7 @@ export function SettingsModal({
                   );
                 })}
                 {filteredReasons.length === 0 && (
-                  <div className="py-6 text-center text-xs text-[#565959]">
+                  <div className="py-8 text-center text-xs sm:text-[13px] text-[#44474B] dark:text-[#B8C1CE]">
                     {t('No matching reasons.', 'مفيش أسباب مطابقة للبحث.')}
                   </div>
                 )}
@@ -360,23 +371,23 @@ export function SettingsModal({
                   e.preventDefault();
                   addCustomReason(newReason, true);
                 }}
-                className="flex items-center gap-2 pt-1"
+                className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-1"
               >
                 <input
                   type="text"
                   value={newReason}
                   onChange={(e) => setNewReason(e.target.value)}
                   placeholder={t('Add custom reason...', 'إضافة سبب مخصص...')}
-                  className="flex-1 h-8 px-2.5 text-xs bg-white border border-[#D5D9D9] rounded focus:outline-none focus:border-[#E47911]"
+                  className="flex-1 min-w-[180px] h-9 px-3.5 text-[13px] bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] rounded-full text-[#151C24] dark:text-[#F1F5F9] placeholder:text-[#44474B]/70 dark:placeholder:text-[#B8C1CE]/70 focus:outline-none focus:border-[#FF9900]"
                   dir="ltr"
                 />
                 <button
                   type="submit"
                   disabled={!newReason.trim()}
-                  className="h-8 px-3 text-xs font-medium bg-white border border-[#D5D9D9] hover:bg-[#F0F2F2] rounded inline-flex items-center gap-1 disabled:opacity-50"
+                  className="spring-press h-9 px-4 text-[13px] font-semibold bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] rounded-full inline-flex items-center gap-1.5 disabled:opacity-45"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  {t('Add', 'إضافة')}
+                  <span>{t('Add', 'إضافة')}</span>
                 </button>
               </form>
             </div>
@@ -384,9 +395,9 @@ export function SettingsModal({
 
           {tab === 'rules' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="space-y-1">
-                  <span className="text-xs font-medium text-[#0F1111] block">
+              <div className="rounded-2xl bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="space-y-1.5 block">
+                  <span className="text-[13px] font-semibold text-[#151C24] dark:text-[#F1F5F9] block">
                     {t('Pick offset (seconds)', 'فرق ثواني السحب')}
                   </span>
                   <input
@@ -400,15 +411,15 @@ export function SettingsModal({
                         pickOffsetSeconds: Math.max(0, Math.min(3600, Number(e.target.value) || 0)),
                       })
                     }
-                    className="w-full h-9 px-3 text-sm bg-white border border-[#D5D9D9] rounded tabular-nums focus:outline-none focus:border-[#E47911]"
+                    className="w-full h-9 px-3.5 text-sm bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] rounded-full text-[#151C24] dark:text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#FF9900]"
                   />
-                  <span className="text-[11px] text-[#565959] block">
+                  <span className="text-xs text-[#44474B] dark:text-[#B8C1CE] block">
                     {t('Default: 10s (wraps midnight)', 'الافتراضي: 10 ثواني (بيعدي نص الليل لوحده)')}
                   </span>
                 </label>
 
-                <label className="space-y-1">
-                  <span className="text-xs font-medium text-[#0F1111] block">
+                <label className="space-y-1.5 block">
+                  <span className="text-[13px] font-semibold text-[#151C24] dark:text-[#F1F5F9] block">
                     {t('Recent days limit', 'عدد الأيام اللي بتظهر')}
                   </span>
                   <input
@@ -422,21 +433,21 @@ export function SettingsModal({
                         daysPickerLimit: Math.max(1, Math.min(31, Number(e.target.value) || 7)),
                       })
                     }
-                    className="w-full h-9 px-3 text-sm bg-white border border-[#D5D9D9] rounded tabular-nums focus:outline-none focus:border-[#E47911]"
+                    className="w-full h-9 px-3.5 text-sm bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] rounded-full text-[#151C24] dark:text-[#F1F5F9] tabular-nums focus:outline-none focus:border-[#FF9900]"
                   />
-                  <span className="text-[11px] text-[#565959] block">
+                  <span className="text-xs text-[#44474B] dark:text-[#B8C1CE] block">
                     {t('Default: 7 distinct dates', 'الافتراضي: 7 أيام')}
                   </span>
                 </label>
               </div>
 
-              <div className="border-t border-[#EAEDED] pt-4 space-y-3">
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <div className="rounded-2xl bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] divide-y divide-[#E2E6EC] dark:divide-[#263140] overflow-hidden">
+                <label className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C] transition-colors">
                   <div>
-                    <div className="text-xs sm:text-sm font-medium text-[#0F1111]">
+                    <div className="text-[13px] sm:text-sm font-semibold text-[#151C24] dark:text-[#F1F5F9]">
                       {t('Sort newest first', 'رتّب من الجديد للقديم')}
                     </div>
-                    <div className="text-[11px] text-[#565959]">
+                    <div className="text-xs text-[#44474B] dark:text-[#B8C1CE]">
                       {t('Default: oldest first (ascending)', 'الافتراضي: من القديم للجديد')}
                     </div>
                   </div>
@@ -446,16 +457,16 @@ export function SettingsModal({
                     onChange={(e) =>
                       onUpdateConfig({ ...config, sortDescending: e.target.checked })
                     }
-                    className="w-4 h-4 accent-[#FF9900]"
+                    className="w-4 h-4 accent-[#FF9900] shrink-0"
                   />
                 </label>
 
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <label className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C] transition-colors">
                   <div>
-                    <div className="text-xs sm:text-sm font-medium text-[#0F1111]">
+                    <div className="text-[13px] sm:text-sm font-semibold text-[#151C24] dark:text-[#F1F5F9]">
                       {t('Include headers when copying', 'انسخ العناوين مع الجدول')}
                     </div>
-                    <div className="text-[11px] text-[#565959]">
+                    <div className="text-xs text-[#44474B] dark:text-[#B8C1CE]">
                       {t(
                         'Off by default for direct pasting into Google Sheets',
                         'مقفول عشان تلصق على طول في Google Sheets',
@@ -468,26 +479,26 @@ export function SettingsModal({
                     onChange={(e) =>
                       onUpdateConfig({ ...config, copyWithHeaders: e.target.checked })
                     }
-                    className="w-4 h-4 accent-[#FF9900]"
+                    className="w-4 h-4 accent-[#FF9900] shrink-0"
                   />
                 </label>
-
-                <div className="p-2.5 bg-[#F7F8F8] border border-[#EAEDED] rounded text-[11px] text-[#565959]">
-                  {t(
-                    'Deduplication rule: always Order ID + ASIN (same Order ID with a different ASIN is kept).',
-                    'قاعدة التكرار ثابتة: Order ID + ASIN. نفس الـ Order ID مع ASIN تاني مش بيتحسب مكرر.',
-                  )}
-                </div>
               </div>
 
-              <div className="border-t border-[#EAEDED] pt-4 flex items-center justify-between">
+              <div className="px-4 py-3 rounded-2xl bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#E2E6EC] dark:border-[#263140] text-xs text-[#44474B] dark:text-[#B8C1CE]">
+                {t(
+                  'Deduplication rule: always Order ID + ASIN (same Order ID with a different ASIN is kept).',
+                  'قاعدة التكرار ثابتة: Order ID + ASIN. نفس الـ Order ID مع ASIN تاني مش بيتحسب مكرر.',
+                )}
+              </div>
+
+              <div className="flex items-center justify-start pt-1">
                 <button
                   type="button"
                   onClick={onResetDefaults}
-                  className="h-8 px-3 text-xs font-medium bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] rounded inline-flex items-center gap-1.5"
+                  className="spring-press h-9 px-4 text-xs sm:text-[13px] font-medium bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] rounded-full inline-flex items-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  {t('Reset to Defaults', 'رجّع للافتراضي')}
+                  <span>{t('Reset to Defaults', 'رجّع للافتراضي')}</span>
                 </button>
               </div>
             </div>
@@ -495,24 +506,26 @@ export function SettingsModal({
 
           {tab === 'data' && (
             <div className="space-y-4">
-              <div className="space-y-2">
-                <div className="text-sm font-medium text-[#0F1111]">
-                  {t('Branch Backup (JSON)', 'نسخة احتياطية للفرع (JSON)')}
+              <div className="rounded-2xl bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] p-4 sm:p-5 space-y-3">
+                <div>
+                  <div className="text-sm font-semibold text-[#151C24] dark:text-[#F1F5F9]">
+                    {t('Branch Backup (JSON)', 'نسخة احتياطية للفرع (JSON)')}
+                  </div>
+                  <p className="text-xs text-[#44474B] dark:text-[#B8C1CE] mt-1">
+                    {t(
+                      `Saves settings, raw rows (${branchState.rawConcession.rows.length} / ${branchState.rawOutbound.rows.length}), and outputs for ${branch}.`,
+                      `بتحفظ الإعدادات والملفات الخام (${branchState.rawConcession.rows.length} / ${branchState.rawOutbound.rows.length}) والنتايج لفرع ${branch}.`,
+                    )}
+                  </p>
                 </div>
-                <p className="text-xs text-[#565959]">
-                  {t(
-                    `Saves settings, raw rows (${branchState.rawConcession.rows.length} / ${branchState.rawOutbound.rows.length}), and outputs for ${branch}.`,
-                    `بتحفظ الإعدادات والملفات الخام (${branchState.rawConcession.rows.length} / ${branchState.rawOutbound.rows.length}) والنتايج لفرع ${branch}.`,
-                  )}
-                </p>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => downloadSnapshotJson(buildBranchSnapshot(branchState))}
-                    className="h-8 px-3 text-xs font-medium bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] rounded inline-flex items-center gap-1.5"
+                    className="spring-press h-9 px-4 text-[13px] font-medium bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#EEF1F5] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] rounded-full inline-flex items-center gap-1.5"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    {t('Export JSON', 'نزّل JSON')}
+                    <span>{t('Export JSON', 'نزّل JSON')}</span>
                   </button>
                   <input
                     ref={fileRef}
@@ -524,16 +537,16 @@ export function SettingsModal({
                   <button
                     type="button"
                     onClick={() => fileRef.current?.click()}
-                    className="h-8 px-3 text-xs font-medium bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] rounded inline-flex items-center gap-1.5"
+                    className="spring-press h-9 px-4 text-[13px] font-medium bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#EEF1F5] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] rounded-full inline-flex items-center gap-1.5"
                   >
                     <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                    {t('Import JSON', 'ارفع JSON')}
+                    <span>{t('Import JSON', 'ارفع JSON')}</span>
                   </button>
                 </div>
 
                 {pendingSnap && (
-                  <div className="p-3 bg-[#F7F8F8] border border-[#D5D9D9] rounded text-xs space-y-2.5 mt-2">
-                    <div>
+                  <div className="p-3.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] text-xs space-y-2.5">
+                    <div className="text-[#151C24] dark:text-[#F1F5F9]">
                       {t('File branch:', 'الفرع في الملف:')}{' '}
                       <strong className="font-mono" dir="ltr">
                         {pendingSnap.branch}
@@ -546,7 +559,7 @@ export function SettingsModal({
                         type="button"
                         disabled={importingSnap}
                         onClick={() => commitSnap('snapshot-branch')}
-                        className="h-7 px-3 bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] font-semibold rounded disabled:opacity-60"
+                        className="spring-press h-8 px-4 bg-[#FF9900] hover:bg-[#E47911] text-[#131A22] font-semibold rounded-full disabled:opacity-55"
                       >
                         {t('Restore to', 'رجّع لفرع')} {pendingSnap.branch}
                       </button>
@@ -555,7 +568,7 @@ export function SettingsModal({
                           type="button"
                           disabled={importingSnap}
                           onClick={() => commitSnap('active')}
-                          className="h-7 px-3 bg-white border border-[#D5D9D9] hover:bg-[#F0F2F2] rounded disabled:opacity-60"
+                          className="spring-press h-8 px-4 bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] font-medium rounded-full disabled:opacity-55"
                         >
                           {t('Load into', 'حمّل في')} {branch}
                         </button>
@@ -563,33 +576,37 @@ export function SettingsModal({
                       <button
                         type="button"
                         onClick={() => setPendingSnap(null)}
-                        className="h-7 px-2 text-[#565959] hover:text-[#0F1111]"
+                        className="h-8 px-3 text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-white rounded-full"
                       >
                         {t('Cancel', 'إلغاء')}
                       </button>
                     </div>
                   </div>
                 )}
-                {snapError && <p className="text-xs text-[#B12704]">{snapError}</p>}
+                {snapError && (
+                  <p className="text-xs font-medium text-[#BA1A1A] dark:text-[#FECACA]">{snapError}</p>
+                )}
               </div>
 
-              <div className="border-t border-[#EAEDED] pt-4 space-y-2">
-                <div className="text-sm font-medium text-[#0F1111]">
-                  {t('Sample Excel Files', 'ملفات تجربة')}
+              <div className="rounded-2xl bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] p-4 sm:p-5 space-y-3">
+                <div>
+                  <div className="text-sm font-semibold text-[#151C24] dark:text-[#F1F5F9]">
+                    {t('Sample Excel Files', 'ملفات تجربة')}
+                  </div>
+                  <p className="text-xs text-[#44474B] dark:text-[#B8C1CE] mt-1">
+                    {t(
+                      `Download sample Concession and Outbound workbooks formatted for ${branch}.`,
+                      `نزّل ملفات Concession و Outbound تجريبية جاهزة لفرع ${branch}.`,
+                    )}
+                  </p>
                 </div>
-                <p className="text-xs text-[#565959]">
-                  {t(
-                    `Download sample Concession and Outbound workbooks formatted for ${branch}.`,
-                    `نزّل ملفات Concession و Outbound تجريبية جاهزة لفرع ${branch}.`,
-                  )}
-                </p>
                 <button
                   type="button"
                   onClick={onDownloadSamples}
-                  className="h-8 px-3 text-xs font-medium bg-white border border-[#D5D9D9] hover:bg-[#F7F8F8] text-[#0F1111] rounded inline-flex items-center gap-1.5"
+                  className="spring-press h-9 px-4 text-[13px] font-medium bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#EEF1F5] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] rounded-full inline-flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  {t('Download Samples', 'نزّل ملفات تجربة')}
+                  <span>{t('Download Samples', 'نزّل ملفات تجربة')}</span>
                 </button>
               </div>
             </div>
@@ -597,11 +614,11 @@ export function SettingsModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 bg-[#F7F8F8] border-t border-[#D5D9D9] flex justify-end shrink-0">
+        <div className="px-5 sm:px-6 py-4 bg-white/60 dark:bg-[#131A22]/60 border-t border-black/8 dark:border-white/10 flex justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="h-8 px-4 text-xs sm:text-sm font-semibold bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] rounded transition-colors"
+            className="spring-press h-9 px-6 text-[13px] font-semibold bg-[#FF9900] hover:bg-[#E47911] text-[#131A22] rounded-full shadow-sm"
           >
             {t('Done', 'تم')}
           </button>
