@@ -39,8 +39,14 @@ import {
 } from './lib/access';
 import {
   clearCloudBranchStats,
+  deleteDeviceUploadDocs,
+  listAllCloudBranchCodes,
+  loadAdminDeviceUploadsForBranch,
+  mergeStatsEntriesForView,
   migrateAllLegacyBranches,
+  submitLocalUploadForAdmin,
   syncBranchStatsWithCloud,
+  type AdminBranchDeviceUploads,
 } from './lib/cloudStats';
 import type { CopyActor } from './lib/copyGuard';
 import { auth, signInWithGoogle, signOutGoogle, testConnection } from './lib/firebase';
@@ -123,6 +129,9 @@ export function App() {
   const [authReady, setAuthReady] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [migratingLegacy, setMigratingLegacy] = useState(false);
+  const [adminDeviceUploads, setAdminDeviceUploads] = useState<AdminBranchDeviceUploads | null>(null);
+  const [deviceUploadsBusy, setDeviceUploadsBusy] = useState(false);
+  const [confirmDiscardDevicesOpen, setConfirmDiscardDevicesOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const clearRef = useRef<HTMLDivElement>(null);
@@ -314,6 +323,72 @@ export function App() {
     lastAutoSyncedKeyRef.current = syncKey;
     void runCloudSync(branchState.branch, branchState.statsStore, { silent: true });
   }, [authReady, branchState.branch, branchState.statsStore, firebaseUser, hydrating, runCloudSync, userAccess]);
+
+  // Admin: automatically discover ALL branch codes stored in shared cloud or unsigned-in device uploads
+  useEffect(() => {
+    if (hydrating || !authReady || !userAccess.isAdmin || !firebaseUser?.emailVerified) return;
+    let cancelled = false;
+    void listAllCloudBranchCodes()
+      .then((cloudCodes) => {
+        if (cancelled || cloudCodes.length === 0) return;
+        setBranches((prev) => {
+          const merged = Array.from(new Set([...prev, ...cloudCodes])).sort((a, b) =>
+            a.localeCompare(b),
+          );
+          if (merged.length === prev.length) return prev;
+          void saveAppMeta({ branches: merged, activeBranch: branchState.branch });
+          return merged;
+        });
+      })
+      .catch(() => {
+        // Best-effort branch discovery
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, branchState.branch, firebaseUser, hydrating, userAccess.isAdmin]);
+
+  const refreshAdminDeviceUploads = useCallback(
+    async (branchCode: string) => {
+      if (!userAccess.isAdmin || !firebaseUser?.emailVerified) {
+        setAdminDeviceUploads(null);
+        return;
+      }
+      try {
+        const res = await loadAdminDeviceUploadsForBranch(branchCode);
+        setAdminDeviceUploads(res);
+      } catch {
+        setAdminDeviceUploads(null);
+      }
+    },
+    [firebaseUser, userAccess.isAdmin],
+  );
+
+  // Admin: load unsigned-in/unassigned device uploads for the active branch
+  useEffect(() => {
+    if (hydrating || !authReady) return;
+    if (!userAccess.isAdmin || !firebaseUser?.emailVerified) {
+      setAdminDeviceUploads(null);
+      return;
+    }
+    void refreshAdminDeviceUploads(branchState.branch);
+  }, [authReady, branchState.branch, firebaseUser, hydrating, refreshAdminDeviceUploads, userAccess.isAdmin]);
+
+  const activeAdminDeviceUploads = useMemo(() => {
+    if (!userAccess.isAdmin || !adminDeviceUploads) return null;
+    if (adminDeviceUploads.branchCode !== branchState.branch) return null;
+    if (adminDeviceUploads.entries.length === 0) return null;
+    return adminDeviceUploads;
+  }, [adminDeviceUploads, branchState.branch, userAccess.isAdmin]);
+
+  const displayedStatsStore = useMemo(() => {
+    if (!activeAdminDeviceUploads) return branchState.statsStore;
+    return mergeStatsEntriesForView(
+      branchState.statsStore,
+      activeAdminDeviceUploads.entries,
+      branchState.branch,
+    ).store;
+  }, [activeAdminDeviceUploads, branchState.branch, branchState.statsStore]);
 
   const availableDays = useMemo(
     () =>
@@ -575,13 +650,20 @@ export function App() {
                   if (!newReasonsGlobal.has(norm)) newReasonsGlobal.set(norm, r);
                 }
               }
-              if (
-                !autoRun &&
-                firebaseUser &&
-                firebaseUser.emailVerified &&
-                canUserAccessBranch(userAccess, targetBranch)
-              ) {
-                void runCloudSync(targetBranch, merged.store, { silent: true });
+              if (!autoRun) {
+                if (
+                  firebaseUser &&
+                  firebaseUser.emailVerified &&
+                  canUserAccessBranch(userAccess, targetBranch)
+                ) {
+                  void runCloudSync(targetBranch, merged.store, { silent: true });
+                } else {
+                  void submitLocalUploadForAdmin(
+                    targetBranch,
+                    rows,
+                    res.concessionFiles.join(', '),
+                  );
+                }
               }
             }
           } else {
@@ -609,14 +691,19 @@ export function App() {
                 const norm = normalizeReason(r);
                 if (!newReasonsGlobal.has(norm)) newReasonsGlobal.set(norm, r);
               }
-            }
-            if (
-              !autoRun &&
-              firebaseUser &&
-              firebaseUser.emailVerified &&
-              canUserAccessBranch(userAccess, branchState.branch)
-            ) {
-              void runCloudSync(branchState.branch, nextStats, { silent: true });
+              if (
+                firebaseUser &&
+                firebaseUser.emailVerified &&
+                canUserAccessBranch(userAccess, branchState.branch)
+              ) {
+                void runCloudSync(branchState.branch, nextStats, { silent: true });
+              } else {
+                void submitLocalUploadForAdmin(
+                  branchState.branch,
+                  res.concessionStatsRows,
+                  res.concessionFiles.join(', '),
+                );
+              }
             }
           }
 
@@ -964,6 +1051,8 @@ export function App() {
         setBranchState((prev) => ({ ...prev, statsStore: merged.store }));
         if (firebaseUser && firebaseUser.emailVerified && canUserAccessBranch(userAccess, branchState.branch)) {
           void runCloudSync(branchState.branch, merged.store, { silent: true });
+        } else {
+          void submitLocalUploadForAdmin(branchState.branch, parsed.rows, file.name);
         }
         const invalidNote =
           parsed.skippedInvalidDate > 0 ? ` · ${parsed.skippedInvalidDate} bad date` : '';
@@ -1006,6 +1095,89 @@ export function App() {
       );
     },
     [branchState.branch, branchState.statsStore, firebaseUser, userAccess, runCloudSync, showToast, t],
+  );
+
+  const handleMergeDeviceUploadsToCloud = useCallback(async () => {
+    if (!firebaseUser || !userAccess.isAdmin || !activeAdminDeviceUploads || deviceUploadsBusy) {
+      return;
+    }
+    const targetBranch = activeAdminDeviceUploads.branchCode;
+    const docIds = [...activeAdminDeviceUploads.docIds];
+    const mergedView = mergeStatsEntriesForView(
+      branchState.statsStore,
+      activeAdminDeviceUploads.entries,
+      targetBranch,
+    );
+    setDeviceUploadsBusy(true);
+    try {
+      const syncRes = await syncBranchStatsWithCloud(
+        firebaseUser.uid,
+        targetBranch,
+        mergedView.store,
+      );
+      await saveBranchStats(targetBranch, syncRes.store);
+      await deleteDeviceUploadDocs(docIds);
+      setBranchState((prev) =>
+        prev.branch === targetBranch ? { ...prev, statsStore: syncRes.store } : prev,
+      );
+      setAdminDeviceUploads(null);
+      showToast(
+        'success',
+        t(
+          `Saved ${activeAdminDeviceUploads.entries.length.toLocaleString()} device row(s) to shared cloud for ${targetBranch}.`,
+          `تم حفظ ${activeAdminDeviceUploads.entries.length.toLocaleString()} سطر من الأجهزة في السحابة المشتركة لفرع ${targetBranch}.`,
+        ),
+      );
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : t('Failed to save device uploads.', 'تعذر حفظ رفعات الأجهزة.'),
+      );
+    } finally {
+      setDeviceUploadsBusy(false);
+    }
+  }, [activeAdminDeviceUploads, branchState.statsStore, deviceUploadsBusy, firebaseUser, showToast, t, userAccess.isAdmin]);
+
+  const handleConfirmDiscardDeviceUploads = useCallback(async () => {
+    setConfirmDiscardDevicesOpen(false);
+    if (!userAccess.isAdmin || !activeAdminDeviceUploads || deviceUploadsBusy) return;
+    const docIds = [...activeAdminDeviceUploads.docIds];
+    setDeviceUploadsBusy(true);
+    try {
+      await deleteDeviceUploadDocs(docIds);
+      setAdminDeviceUploads(null);
+      showToast(
+        'success',
+        t('Discarded pending device uploads.', 'تم حذف رفعات الأجهزة المعلقة.'),
+      );
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : t('Failed to discard device uploads.', 'تعذر حذف رفعات الأجهزة.'),
+      );
+    } finally {
+      setDeviceUploadsBusy(false);
+    }
+  }, [activeAdminDeviceUploads, deviceUploadsBusy, showToast, t, userAccess.isAdmin]);
+
+  const handleOpenBranchStats = useCallback(
+    async (branchCode: string) => {
+      const target = normalizeBranchCode(branchCode);
+      if (!branches.includes(target)) {
+        const nextBranches = [...branches, target].sort((a, b) => a.localeCompare(b));
+        setBranches(nextBranches);
+        await saveAppMeta({ branches: nextBranches, activeBranch: target });
+      }
+      if (target !== branchState.branch) {
+        await handleSelectBranch(target);
+      }
+      setActiveView('stats');
+    },
+    [branchState.branch, branches, handleSelectBranch],
   );
 
   const handleImportSnapshot = useCallback(
@@ -1167,23 +1339,40 @@ export function App() {
             knownBranches={branches}
             migratingLegacy={migratingLegacy}
             onMigrateLegacy={() => void handleMigrateLegacyCloud()}
+            onOpenBranchStats={(code) => void handleOpenBranchStats(code)}
             onBack={() => setActiveView('workspace')}
             onNotify={showToast}
           />
         ) : activeView === 'stats' ? (
           <StatsView
             branch={branchState.branch}
-            statsStore={branchState.statsStore}
+            statsStore={displayedStatsStore}
             latestOutput={branchState.output}
             cloudUser={cloudUserInfo}
             accessStatus={userAccess.status}
             canAccessBranch={canAccessActiveBranch}
+            isAdmin={userAccess.isAdmin}
             cloudSyncing={cloudSyncing}
+            pendingDeviceUploads={
+              activeAdminDeviceUploads
+                ? {
+                    entryCount: activeAdminDeviceUploads.entries.length,
+                    deviceCount: activeAdminDeviceUploads.deviceCount,
+                    chunkCount: activeAdminDeviceUploads.chunkCount,
+                    busy: deviceUploadsBusy,
+                    onMergeToCloud: () => void handleMergeDeviceUploadsToCloud(),
+                    onDiscard: () => setConfirmDiscardDevicesOpen(true),
+                  }
+                : null
+            }
             onSignIn={() => void handleSignIn()}
             onSignOut={() => void handleSignOut()}
-            onSyncNow={() =>
-              void runCloudSync(branchState.branch, branchState.statsStore, { silent: false })
-            }
+            onSyncNow={() => {
+              void runCloudSync(branchState.branch, branchState.statsStore, { silent: false });
+              if (userAccess.isAdmin) {
+                void refreshAdminDeviceUploads(branchState.branch);
+              }
+            }}
             onImportHistoryFile={(file) => void handleImportHistoryFile(file)}
             onUndoBatch={(batchId) => void handleUndoBatch(batchId)}
             onBack={() => setActiveView('workspace')}
@@ -1817,6 +2006,19 @@ export function App() {
         destructive
         onConfirm={() => void handleConfirmClearStats()}
         onCancel={() => setConfirmClearStatsOpen(false)}
+      />
+
+      <ConfirmModal
+        open={confirmDiscardDevicesOpen}
+        title={t('Discard pending device uploads', 'حذف رفعات الأجهزة المعلقة')}
+        description={t(
+          `Delete the ${activeAdminDeviceUploads?.entries.length ?? 0} pending row(s) uploaded from unsigned-in / unassigned devices for ${branchState.branch}? This will not affect already saved cloud stats.`,
+          `حذف ${activeAdminDeviceUploads?.entries.length ?? 0} سطر مرفوع من أجهزة غير مسجلة لفرع ${branchState.branch}؟ ده مش هيأثر على الداتا المحفوظة في السحابة.`,
+        )}
+        confirmLabel={t('Discard', 'حذف')}
+        destructive
+        onConfirm={() => void handleConfirmDiscardDeviceUploads()}
+        onCancel={() => setConfirmDiscardDevicesOpen(false)}
       />
     </div>
   );

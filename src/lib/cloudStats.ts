@@ -13,7 +13,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { cleanId, normalizeBranchCode } from '../constants';
-import type { BranchStatsStore, StatsLedgerEntry, UploadBatchLog } from '../types';
+import type { BranchStatsStore, ConcessionRow, StatsLedgerEntry, UploadBatchLog } from '../types';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { buildStatsDedupKey, cleanProductTitle, createEmptyBranchStats } from './stats';
 
@@ -636,4 +636,322 @@ export async function clearCloudBranchStats(uid: string, branch: string): Promis
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `branches/${branchCode}`);
   }
+}
+
+const DEVICE_ID_STORAGE_KEY = 'cre_device_id_v1';
+const BRANCH_CODE_RE = /^[A-Z0-9-]{2,12}$/;
+
+/**
+ * Generates or returns a random anonymous browser ID stored in localStorage.
+ * Contains zero PII (no name, email, or IP).
+ */
+export function getAnonymousDeviceId(): string {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+      if (existing && /^[a-zA-Z0-9_-]{4,64}$/.test(existing)) {
+        return existing;
+      }
+      const rand =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().replace(/-/g, '').slice(0, 20)
+          : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      const id = `dev_${rand}`.slice(0, 64);
+      localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+      return id;
+    }
+  } catch {
+    // Ignore storage errors (private mode / quota)
+  }
+  return `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`.slice(0, 64);
+}
+
+/**
+ * Best-effort write-only submission of non-sample Concession rows from an unsigned-in
+ * or unassigned browser into the admin-only `/deviceUploads` inbox.
+ * Never throws so local upload & reconciliation always succeed even offline.
+ */
+export async function submitLocalUploadForAdmin(
+  branch: string,
+  rows: ConcessionRow[],
+  fileName: string,
+): Promise<boolean> {
+  const branchCode = normalizeBranchCode(branch);
+  if (!BRANCH_CODE_RE.test(branchCode) || rows.length === 0) return false;
+
+  const deviceId = getAnonymousDeviceId();
+  const safeFileName = sanitizeField(fileName || 'Concession upload', 160) || 'Concession upload';
+  const nowIso = new Date().toISOString();
+
+  // Deduplicate within this submission by branch|orderId|asin (keep earliest date)
+  const dedupMap = new Map<string, StatsLedgerEntry>();
+  for (const row of rows) {
+    const rowBranch = normalizeBranchCode(row.warehouseId || branchCode);
+    if (rowBranch !== branchCode) continue;
+    const shipIso = String(row.shipIso ?? '').trim();
+    const orderId = cleanId(row.orderId);
+    const asin = cleanId(row.asin).toUpperCase();
+    const key = buildStatsDedupKey({
+      warehouseId: branchCode,
+      shipIso,
+      orderId,
+      asin,
+      fingerprint: row.fingerprint || `${branchCode}|${shipIso}|${orderId}|${asin}`,
+    });
+    const prev = dedupMap.get(key);
+    if (prev) {
+      if (shipIso && (!prev.shipIso || shipIso < prev.shipIso)) prev.shipIso = shipIso;
+      if (!prev.picker && row.picker.trim()) prev.picker = row.picker.trim();
+      const title = cleanProductTitle(row.product);
+      if (!cleanProductTitle(prev.product) && title) prev.product = title;
+      if (!prev.concessionReason && row.concessionReason.trim()) {
+        prev.concessionReason = row.concessionReason.trim();
+      }
+    } else {
+      dedupMap.set(key, {
+        key,
+        warehouseId: branchCode,
+        shipIso,
+        orderId,
+        asin,
+        product: cleanProductTitle(row.product),
+        concessionReason: row.concessionReason.trim(),
+        picker: row.picker.trim(),
+        firstSeenAt: nowIso,
+      });
+    }
+  }
+
+  const uniqueEntries = Array.from(dedupMap.values());
+  if (uniqueEntries.length === 0) return false;
+
+  const chunks = chunkEntriesByMonth(uniqueEntries);
+  if (chunks.size === 0) return false;
+
+  const batchTag = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    let idx = 0;
+    for (const [chunkId, encodedList] of chunks.entries()) {
+      if (encodedList.length === 0 || encodedList.length > CHUNK_SIZE) continue;
+      const monthKey = /^\d{4}-\d{2}$/.test(chunkId.slice(0, 7)) ? chunkId.slice(0, 7) : '0000-00';
+      const uploadId = `u_${branchCode}_${batchTag}_${idx}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+      await setDoc(doc(db, 'deviceUploads', uploadId), {
+        uploadId,
+        branchCode,
+        deviceId,
+        fileName: safeFileName,
+        monthKey,
+        entries: encodedList,
+        entryCount: encodedList.length,
+        createdAt: serverTimestamp(),
+      });
+      idx++;
+    }
+    return idx > 0;
+  } catch {
+    // Strictly best-effort: never disrupt local processing if offline or blocked.
+    return false;
+  }
+}
+
+export interface AdminDeviceUploadsSummary {
+  branchCode: string;
+  docCount: number;
+  entryCount: number;
+  deviceCount: number;
+}
+
+export interface AdminBranchDeviceUploads {
+  branchCode: string;
+  docIds: string[];
+  entries: StatsLedgerEntry[];
+  deviceCount: number;
+  chunkCount: number;
+}
+
+/**
+ * Admin-only: discovers all branch codes present in shared `branches` and `deviceUploads`.
+ */
+export async function listAllCloudBranchCodes(): Promise<string[]> {
+  const codes = new Set<string>();
+  try {
+    const bSnap = await getDocs(query(collection(db, 'branches'), limit(100)));
+    bSnap.forEach((d) => {
+      const norm = normalizeBranchCode(d.id);
+      if (BRANCH_CODE_RE.test(norm)) codes.add(norm);
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'branches');
+  }
+
+  try {
+    const uSnap = await getDocs(query(collection(db, 'deviceUploads'), limit(300)));
+    uSnap.forEach((d) => {
+      const data = d.data();
+      const norm = normalizeBranchCode(typeof data.branchCode === 'string' ? data.branchCode : '');
+      if (BRANCH_CODE_RE.test(norm)) codes.add(norm);
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'deviceUploads');
+  }
+
+  return Array.from(codes).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Admin-only: returns a summary of pending unsigned-in/unassigned device uploads per branch.
+ */
+export async function loadDeviceUploadsSummary(): Promise<AdminDeviceUploadsSummary[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'deviceUploads'), limit(500)));
+    const byBranch = new Map<
+      string,
+      { docCount: number; entryCount: number; devices: Set<string> }
+    >();
+    snap.forEach((d) => {
+      const data = d.data();
+      const branchCode = normalizeBranchCode(
+        typeof data.branchCode === 'string' ? data.branchCode : '',
+      );
+      if (!BRANCH_CODE_RE.test(branchCode)) return;
+      let bucket = byBranch.get(branchCode);
+      if (!bucket) {
+        bucket = { docCount: 0, entryCount: 0, devices: new Set() };
+        byBranch.set(branchCode, bucket);
+      }
+      bucket.docCount++;
+      bucket.entryCount +=
+        typeof data.entryCount === 'number'
+          ? data.entryCount
+          : Array.isArray(data.entries)
+            ? data.entries.length
+            : 0;
+      if (typeof data.deviceId === 'string' && data.deviceId) {
+        bucket.devices.add(data.deviceId);
+      }
+    });
+    return Array.from(byBranch.entries())
+      .map(([branchCode, b]) => ({
+        branchCode,
+        docCount: b.docCount,
+        entryCount: b.entryCount,
+        deviceCount: b.devices.size,
+      }))
+      .sort((a, b) => a.branchCode.localeCompare(b.branchCode));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'deviceUploads');
+  }
+}
+
+/**
+ * Admin-only: loads and decodes all pending device upload entries for one branch.
+ */
+export async function loadAdminDeviceUploadsForBranch(
+  branch: string,
+): Promise<AdminBranchDeviceUploads> {
+  const branchCode = normalizeBranchCode(branch);
+  const nowIso = new Date().toISOString();
+  const docIds: string[] = [];
+  const entries: StatsLedgerEntry[] = [];
+  const devices = new Set<string>();
+
+  try {
+    const q = query(
+      collection(db, 'deviceUploads'),
+      where('branchCode', '==', branchCode),
+      limit(400),
+    );
+    const snap = await getDocs(q);
+    snap.forEach((docSnap) => {
+      docIds.push(docSnap.id);
+      const data = docSnap.data();
+      if (typeof data.deviceId === 'string' && data.deviceId) {
+        devices.add(data.deviceId);
+      }
+      const arr = Array.isArray(data.entries)
+        ? data.entries.filter((x): x is string => typeof x === 'string')
+        : [];
+      for (const encoded of arr) {
+        const decoded = decodeEntry(encoded, branchCode, nowIso);
+        if (decoded) entries.push(decoded);
+      }
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'deviceUploads');
+  }
+
+  return {
+    branchCode,
+    docIds,
+    entries,
+    deviceCount: devices.size,
+    chunkCount: docIds.length,
+  };
+}
+
+/**
+ * Admin-only: deletes processed or discarded device upload docs in batches.
+ */
+export async function deleteDeviceUploadDocs(docIds: string[]): Promise<void> {
+  if (docIds.length === 0) return;
+  try {
+    for (let i = 0; i < docIds.length; i += 350) {
+      const batch = writeBatch(db);
+      for (const id of docIds.slice(i, i + 350)) {
+        batch.delete(doc(db, 'deviceUploads', id));
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'deviceUploads');
+  }
+}
+
+/**
+ * Pure helper to merge extra entries (e.g., pending admin device uploads) into a BranchStatsStore
+ * view without mutating the base store or persisting to local IndexedDB.
+ */
+export function mergeStatsEntriesForView(
+  baseStore: BranchStatsStore,
+  extraEntries: StatsLedgerEntry[],
+  branch: string,
+): { store: BranchStatsStore; addedCount: number } {
+  if (extraEntries.length === 0) {
+    return { store: baseStore, addedCount: 0 };
+  }
+  const branchCode = normalizeBranchCode(branch);
+  const byKey = new Map<string, StatsLedgerEntry>();
+  for (const e of baseStore.entries) {
+    if (e.isSample) continue;
+    byKey.set(e.key, { ...e });
+  }
+  let addedCount = 0;
+  for (const inc of extraEntries) {
+    if (normalizeBranchCode(inc.warehouseId) !== branchCode) continue;
+    const prev = byKey.get(inc.key);
+    if (prev) {
+      if (inc.shipIso && (!prev.shipIso || inc.shipIso < prev.shipIso)) {
+        prev.shipIso = inc.shipIso;
+      }
+      if (!prev.picker && inc.picker.trim()) prev.picker = inc.picker.trim();
+      const title = cleanProductTitle(inc.product);
+      if (!cleanProductTitle(prev.product) && title) prev.product = title;
+      if (!prev.concessionReason && inc.concessionReason.trim()) {
+        prev.concessionReason = inc.concessionReason.trim();
+      }
+    } else {
+      byKey.set(inc.key, { ...inc, isSample: undefined });
+      addedCount++;
+    }
+  }
+  if (byKey.size === 0) {
+    return { store: baseStore, addedCount: 0 };
+  }
+  return {
+    store: {
+      ...baseStore,
+      entries: Array.from(byKey.values()),
+    },
+    addedCount,
+  };
 }

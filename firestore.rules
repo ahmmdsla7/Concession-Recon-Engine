@@ -235,6 +235,43 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDeviceUpload(data, uploadId) {
+      return data.keys().hasAll([
+          'uploadId',
+          'branchCode',
+          'deviceId',
+          'fileName',
+          'monthKey',
+          'entries',
+          'entryCount',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uploadId',
+          'branchCode',
+          'deviceId',
+          'fileName',
+          'monthKey',
+          'entries',
+          'entryCount',
+          'createdAt'
+        ])
+        && isValidId(data.uploadId)
+        && data.uploadId == uploadId
+        && isValidBranchCode(data.branchCode)
+        && data.deviceId is string && data.deviceId.size() >= 4 && data.deviceId.size() <= 64 && data.deviceId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160
+        && isValidMonthKey(data.monthKey)
+        && data.entries is list
+        && data.entries.size() >= 1
+        && data.entries.size() <= 400
+        && data.entries[0] is string
+        && data.entries[0].size() <= 1000
+        && data.entryCount is int
+        && data.entryCount == data.entries.size()
+        && data.createdAt is timestamp;
+    }
+
     // ---- Members Allowlist (Admin writes; user reads only own doc) ----
     match /members/{email} {
       allow get: if isVerifiedUser()
@@ -410,6 +447,17 @@ service cloud.firestore {
           allow write: if false;
         }
       }
+    }
+
+    // ---- Write-Only Device Uploads Inbox (Admin reads/lists/deletes; immutable) ----
+    match /deviceUploads/{uploadId} {
+      allow get: if isAdmin() && isValidId(uploadId);
+      allow list: if isAdmin();
+      allow create: if isValidId(uploadId)
+        && isValidDeviceUpload(incoming(), uploadId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uploadId);
     }
   }
 }

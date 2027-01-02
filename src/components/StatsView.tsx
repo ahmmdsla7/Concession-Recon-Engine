@@ -9,6 +9,7 @@ import {
   Download,
   History,
   LogOut,
+  MonitorSmartphone,
   RefreshCw,
   Trash2,
   Undo2,
@@ -36,6 +37,15 @@ export interface CloudAuthInfo {
   label: string;
 }
 
+export interface PendingDeviceUploadsInfo {
+  entryCount: number;
+  deviceCount: number;
+  chunkCount: number;
+  busy: boolean;
+  onMergeToCloud: () => void;
+  onDiscard: () => void;
+}
+
 interface StatsViewProps {
   branch: string;
   statsStore: BranchStatsStore;
@@ -43,7 +53,9 @@ interface StatsViewProps {
   cloudUser: CloudAuthInfo | null;
   accessStatus: AccessStatus;
   canAccessBranch: boolean;
+  isAdmin?: boolean;
   cloudSyncing: boolean;
+  pendingDeviceUploads?: PendingDeviceUploadsInfo | null;
   onSignIn: () => void;
   onSignOut: () => void;
   onSyncNow: () => void;
@@ -65,7 +77,9 @@ export function StatsView({
   cloudUser,
   accessStatus,
   canAccessBranch,
+  isAdmin = false,
   cloudSyncing,
+  pendingDeviceUploads = null,
   onSignIn,
   onSignOut,
   onSyncNow,
@@ -342,7 +356,11 @@ export function StatsView({
                   <>
                     <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-[#E6F4EA] dark:bg-[#0F3D29] text-[#146C2E] dark:text-[#A7F3D0] font-semibold">
                       <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>{t('Shared cloud sync on', 'المزامنة المشتركة شغالة')}</span>
+                      <span>
+                        {isAdmin
+                          ? t('Admin · All branches + devices', 'أدمن · كل الفروع + الأجهزة')
+                          : t('Assigned · Local + Cloud', 'فرع مسموح · محلي + السحابة')}
+                      </span>
                     </span>
                     <span className="text-[#44474B] dark:text-[#B8C1CE] font-medium hidden sm:inline">
                       · {cloudUser.label}
@@ -475,6 +493,45 @@ export function StatsView({
           </div>
         </div>
       </div>
+
+      {/* Admin-only banner when unsigned-in/unassigned devices uploaded rows for this branch */}
+      {isAdmin && pendingDeviceUploads && pendingDeviceUploads.entryCount > 0 && (
+        <div className="animate-surface-enter px-4 sm:px-5 py-3 rounded-2xl bg-[#FFEEE0] dark:bg-[#3B2306] border border-[#F5B567] dark:border-[#B45309] text-xs sm:text-[13px] text-[#7A3E00] dark:text-[#FDE68A] flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
+          <div className="flex items-center gap-2 min-w-0">
+            <MonitorSmartphone className="w-4 h-4 shrink-0 text-[#C7511F] dark:text-[#FFBD59]" aria-hidden="true" />
+            <span className="font-medium leading-snug">
+              {t(
+                `Includes ${pendingDeviceUploads.entryCount.toLocaleString()} row(s) uploaded from ${pendingDeviceUploads.deviceCount} unsigned-in / unassigned device(s). Save to share with assigned members or discard.`,
+                `المعروض يشمل ${pendingDeviceUploads.entryCount.toLocaleString()} سطر مرفوع من ${pendingDeviceUploads.deviceCount} جهاز غير مسجل أو غير مضاف للفرع. احفظهم للسحابة لمشاركتهم أو احذفهم.`,
+              )}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={pendingDeviceUploads.busy}
+              onClick={pendingDeviceUploads.onMergeToCloud}
+              className="spring-press h-8 px-3.5 rounded-full bg-[#FF9900] hover:bg-[#E47911] text-[#131A22] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs disabled:opacity-50"
+            >
+              <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {pendingDeviceUploads.busy
+                  ? t('Saving...', 'بيحفظ...')
+                  : t('Save to cloud', 'حفظ في السحابة')}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={pendingDeviceUploads.busy}
+              onClick={pendingDeviceUploads.onDiscard}
+              className="spring-press h-8 px-3 rounded-full bg-white/85 dark:bg-black/30 border border-[#C7511F]/35 dark:border-[#FDE68A]/35 hover:bg-white dark:hover:bg-black/50 text-[#7A3E00] dark:text-[#FDE68A] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-50"
+            >
+              <Trash2 className="w-3 h-3" aria-hidden="true" />
+              <span>{t('Discard', 'حذف')}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Empty State */}
       {statsStore.entries.length === 0 ? (

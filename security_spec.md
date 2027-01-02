@@ -9,6 +9,7 @@
 6. **Terminal Lock on Logs**: `uploadLogs` must be created with `status == 'active'` and can only transition once to `status == 'undone'`.
 7. **Safe Copy Guard Undo**: `copyLog` entries may only be deleted by their own `copiedByUid`, or restored directly to their stored `previous` record by their own `copiedByUid`, preventing one user from erasing another teammate's copy history.
 8. **Parent Integrity & Bounded Lists**: Subcollection writes require parent `/branches/{branchId}` to exist. `members.branches.size() <= 50`, `statsChunks.entries.size() <= 400`, string fields length-bounded, IDs regex-validated.
+9. **Write-Only Device Uploads Inbox**: `/deviceUploads/{uploadId}` accepts strictly validated, immutable, bounded non-sample Concession chunks (`entries.size() <= 400`, no PII, `createdAt == request.time`) from browsers without cloud branch access. Only the verified admin (`ahmedsalahfarag62@gmail.com`) may `get`, `list`, or `delete` these records; `update` is always denied.
 
 ## Adversarial / Dirty Dozen Checks
 - Unauthenticated read/write to `members`, `branches`, `statsChunks`, `uploadLogs`, `copyLog` → **DENY**.
@@ -22,3 +23,5 @@
 - Deleting or overwriting legacy `/users/{uid}/branches/...` documents → **DENY**.
 - Creating `statsChunks` with `entries.size() > 400` or shadow fields → **DENY**.
 - Blanket `list` on `/branches` by non-admin → **DENY**.
+- Guest or member reading, listing, updating, or deleting `/deviceUploads` → **DENY**.
+- Creating `/deviceUploads` with shadow fields, `entries.size() > 400`, mismatched `entryCount`, invalid `branchCode`, or forged `createdAt` → **DENY**.

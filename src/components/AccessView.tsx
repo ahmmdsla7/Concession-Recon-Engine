@@ -1,7 +1,9 @@
 import {
   ArrowLeft,
+  BarChart3,
   Check,
   Database,
+  MonitorSmartphone,
   Pencil,
   Plus,
   RefreshCw,
@@ -24,12 +26,17 @@ import {
   upsertMember,
   type MemberRecord,
 } from '../lib/access';
+import {
+  loadDeviceUploadsSummary,
+  type AdminDeviceUploadsSummary,
+} from '../lib/cloudStats';
 import { ConfirmModal } from './ConfirmModal';
 
 interface AccessViewProps {
   knownBranches: string[];
   migratingLegacy: boolean;
   onMigrateLegacy: () => void;
+  onOpenBranchStats?: (branchCode: string) => void;
   onBack: () => void;
   onNotify: (kind: 'success' | 'error', text: string) => void;
 }
@@ -38,6 +45,7 @@ export function AccessView({
   knownBranches,
   migratingLegacy,
   onMigrateLegacy,
+  onOpenBranchStats,
   onBack,
   onNotify,
 }: AccessViewProps) {
@@ -60,13 +68,18 @@ export function AccessView({
 
   // Confirm delete modal
   const [pendingRemoveEmail, setPendingRemoveEmail] = useState<string | null>(null);
+  const [deviceSummaries, setDeviceSummaries] = useState<AdminDeviceUploadsSummary[]>([]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const rows = await listMembers();
+      const [rows, uploads] = await Promise.all([
+        listMembers(),
+        loadDeviceUploadsSummary().catch(() => [] as AdminDeviceUploadsSummary[]),
+      ]);
       setMembers(rows);
+      setDeviceSummaries(uploads);
     } catch (err) {
       setLoadError(
         err instanceof Error
@@ -85,6 +98,7 @@ export function AccessView({
   const branchChoices = normalizeMemberBranches([
     ...knownBranches,
     ...members.flatMap((m) => m.branches),
+    ...deviceSummaries.map((d) => d.branchCode),
     ...selectedBranches,
     ...editBranches,
   ]);
@@ -579,6 +593,54 @@ export function AccessView({
           </div>
         )}
       </div>
+
+      {/* Pending Device Uploads from Unsigned-in / Unassigned Browsers — Admin Only */}
+      {deviceSummaries.length > 0 && (
+        <div className="card-surface rounded-[24px] overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#F8FAFC] dark:bg-[#1A222C] border-b border-[#E2E6EC] dark:border-[#263140] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-heading text-sm font-bold text-[#151C24] dark:text-[#F1F5F9] inline-flex items-center gap-2">
+              <MonitorSmartphone className="w-4 h-4 text-[#E47911] dark:text-[#FF9900]" aria-hidden="true" />
+              <span>
+                {t('Uploads from unsigned-in devices', 'رفعات من أجهزة غير مسجلة')} ({deviceSummaries.length})
+              </span>
+            </span>
+            <span className="text-[#44474B] dark:text-[#B8C1CE]">
+              {t('Visible to admin only until saved to shared cloud.', 'ظاهرة للأدمن فقط لحد ما تتحفظ في السحابة.')}
+            </span>
+          </div>
+          <div className="divide-y divide-[#E2E6EC] dark:divide-[#263140]">
+            {deviceSummaries.map((s) => (
+              <div
+                key={s.branchCode}
+                className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-[13px] hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C] transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className="px-2.5 py-0.5 rounded-full bg-[#FFEEE0] dark:bg-[#4A2800] border border-[#FF9900]/50 font-mono text-xs font-semibold text-[#7A3E00] dark:text-[#FFEDD5]"
+                    dir="ltr"
+                  >
+                    {s.branchCode}
+                  </span>
+                  <span className="text-[#44474B] dark:text-[#B8C1CE] tabular-nums">
+                    {s.entryCount.toLocaleString()} {t('row(s)', 'سطر')} · {s.deviceCount}{' '}
+                    {t('device(s)', 'جهاز')} · {s.docCount} {t('batch(es)', 'دفعة')}
+                  </span>
+                </div>
+                {onOpenBranchStats && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenBranchStats(s.branchCode)}
+                    className="spring-press h-8 px-3.5 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5 text-[#FF9900]" aria-hidden="true" />
+                    <span>{t('Open stats', 'عرض الإحصائيات')}</span>
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <ConfirmModal
         open={pendingRemoveEmail !== null}
