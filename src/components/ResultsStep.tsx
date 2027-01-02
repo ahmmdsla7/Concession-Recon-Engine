@@ -1,14 +1,17 @@
 import {
+  AlertCircle,
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
-  FileSpreadsheet,
+  FileText,
   Search,
   Undo2,
   X,
@@ -392,7 +395,13 @@ export function ResultsStep({
       const existing = copyLog.get(key);
       if (existing) {
         if (!dupMap.has(key)) {
-          dupMap.set(key, { key, orderId: r.orderId, asin: r.asin, record: existing });
+          dupMap.set(key, {
+            key,
+            orderId: r.orderId,
+            asin: r.asin,
+            product: r.product,
+            record: existing,
+          });
         }
       } else {
         newKeys.add(key);
@@ -491,27 +500,29 @@ export function ResultsStep({
     return (
       <th
         key={header}
-        className={`px-3 py-2.5 whitespace-nowrap sticky top-0 z-10 bg-[#F7F8FA] border-b border-[#D7DDE2] ${
+        className={`px-3.5 py-3 whitespace-nowrap sticky top-0 z-10 bg-[#F8FAFC] dark:bg-[#1A222C] border-b border-[#E2E6EC] dark:border-[#263140] ${
           alignEnd ? 'text-end' : 'text-start'
         }`}
       >
         <button
           type="button"
           onClick={() => toggleSort(key)}
-          className={`group inline-flex items-center gap-1 text-[11px] font-semibold tracking-wide transition-colors ${
-            isActive ? 'text-[#0F1111]' : 'text-[#565959] hover:text-[#0F1111]'
+          className={`group inline-flex items-center gap-1 text-xs font-semibold tracking-wide transition-colors ${
+            isActive
+              ? 'text-[#151C24] dark:text-[#F1F5F9]'
+              : 'text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-[#F1F5F9]'
           } ${alignEnd ? 'flex-row-reverse' : ''}`}
         >
           <span>{header}</span>
           {isActive ? (
             sort.dir === 'asc' ? (
-              <ArrowUp className="w-3 h-3 text-[#E47911] shrink-0" aria-hidden="true" />
+              <ArrowUp className="w-3.5 h-3.5 text-[#E47911] dark:text-[#FF9900] shrink-0" aria-hidden="true" />
             ) : (
-              <ArrowDown className="w-3 h-3 text-[#E47911] shrink-0" aria-hidden="true" />
+              <ArrowDown className="w-3.5 h-3.5 text-[#E47911] dark:text-[#FF9900] shrink-0" aria-hidden="true" />
             )
           ) : (
             <ArrowUpDown
-              className="w-3 h-3 opacity-0 group-hover:opacity-60 shrink-0 transition-opacity"
+              className="w-3 h-3 opacity-0 group-hover:opacity-65 shrink-0 transition-opacity"
               aria-hidden="true"
             />
           )}
@@ -522,16 +533,16 @@ export function ResultsStep({
 
   if (!output) {
     return (
-      <section className="card-surface rounded-lg px-6 py-20 text-center">
-        <div className="mx-auto w-11 h-11 rounded-lg bg-[#F4F6F8] border border-[#E2E6EA] flex items-center justify-center mb-3.5">
-          <FileSpreadsheet className="w-5 h-5 text-[#565959]" aria-hidden="true" />
+      <section className="animate-surface-enter card-surface rounded-[24px] px-6 py-20 sm:py-24 text-center">
+        <div className="mx-auto w-14 h-14 rounded-2xl bg-[#E8ECF2] dark:bg-[#1A222C] border border-[#D4DAE3] dark:border-[#263140] flex items-center justify-center mb-4">
+          <FileText className="w-6 h-6 text-[#44474B] dark:text-[#B8C1CE]" aria-hidden="true" />
         </div>
-        <h2 className="text-[15px] font-semibold text-[#0F1111] mb-1">
+        <h2 className="font-heading text-[18px] font-bold text-[#151C24] dark:text-[#F1F5F9] mb-1.5">
           {hasRawFiles
             ? t('Files ready to reconcile', 'الملفات جاهزة للمطابقة')
             : t('No results yet', 'لسه مفيش نتايج')}
         </h2>
-        <p className="text-xs sm:text-[13px] text-[#565959] max-w-md mx-auto">
+        <p className="text-[13px] sm:text-sm text-[#44474B] dark:text-[#B8C1CE] max-w-md mx-auto">
           {hasRawFiles
             ? t(
                 'Pick the days you need above and press Run (or Ctrl+Enter).',
@@ -556,13 +567,13 @@ export function ResultsStep({
     lastUndoBatch.listType === activeTab;
 
   return (
-    <section className="card-surface rounded-lg overflow-hidden">
-      {/* Compact Toolbar */}
-      <div className="px-4 py-3 border-b border-[#EAEDED] flex flex-wrap items-center justify-between gap-3 bg-white">
-        {/* Left: Output Switch + Inline Stats */}
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
+    <div className="animate-surface-enter space-y-3">
+      {/* Liquid Glass Results Toolbar (separate from solid table card — never glass on glass) */}
+      <div className="glass-toolbar rounded-[24px] px-4 sm:px-5 py-3.5 sm:py-4 space-y-3">
+        {/* Row 1: Segmented Output Switch + Summary Pills */}
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <div
-            className="inline-flex rounded-md border border-[#D7DDE2] bg-[#F3F5F7] p-0.5 shrink-0"
+            className="inline-flex w-full sm:w-auto rounded-full border border-[#C5C6CB] dark:border-[#364152] bg-[#E8ECF2] dark:bg-[#1A222C] p-1 shrink-0"
             role="tablist"
             aria-label={t('Output table', 'الجدول الناتج')}
           >
@@ -571,10 +582,10 @@ export function ResultsStep({
               role="tab"
               aria-selected={activeTab === 'builder'}
               onClick={() => setActiveTab('builder')}
-              className={`h-7 px-3 text-xs rounded-sm transition-colors whitespace-nowrap ${
+              className={`spring-press flex-1 sm:flex-initial h-8 px-4 text-[13px] rounded-full whitespace-nowrap ${
                 activeTab === 'builder'
-                  ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D7DDE2]'
-                  : 'text-[#565959] hover:text-[#0F1111] border border-transparent'
+                  ? 'bg-white dark:bg-[#131A22] text-[#151C24] dark:text-[#F1F5F9] font-semibold shadow-sm'
+                  : 'text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-[#F1F5F9] font-medium'
               }`}
             >
               {t('Pick Details', 'تفاصيل السحب')}
@@ -584,89 +595,89 @@ export function ResultsStep({
               role="tab"
               aria-selected={activeTab === 'validation'}
               onClick={() => setActiveTab('validation')}
-              className={`h-7 px-3 text-xs rounded-sm transition-colors whitespace-nowrap ${
+              className={`spring-press flex-1 sm:flex-initial h-8 px-4 text-[13px] rounded-full whitespace-nowrap ${
                 activeTab === 'validation'
-                  ? 'bg-white text-[#0F1111] font-semibold shadow-2xs border border-[#D7DDE2]'
-                  : 'text-[#565959] hover:text-[#0F1111] border border-transparent'
+                  ? 'bg-white dark:bg-[#131A22] text-[#151C24] dark:text-[#F1F5F9] font-semibold shadow-sm'
+                  : 'text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-[#F1F5F9] font-medium'
               }`}
             >
               {t('Review Sheet', 'شيت المراجعة')}
             </button>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-[#565959] whitespace-nowrap">
-            <span>
-              <strong className="text-[#0F1111] tabular-nums">{summary.totalUniqueOrders}</strong>{' '}
-              {t('orders', 'طلب')}
+          {/* Inline Status Pills */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1 h-7 px-3 rounded-full bg-[#E8ECF2] dark:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9] font-semibold whitespace-nowrap">
+              <span className="tabular-nums">{summary.totalUniqueOrders}</span>
+              <span>{t('orders', 'طلب')}</span>
             </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              <strong className="text-[#067D62] tabular-nums">{summary.matchedOutbound}</strong>{' '}
-              {t('matched', 'مطابق')}
+
+            <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-[#E6F4EA] dark:bg-[#0F3D29] text-[#146C2E] dark:text-[#A7F3D0] font-semibold whitespace-nowrap">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="tabular-nums">{summary.matchedOutbound}</span>
+              <span>{t('matched', 'مطابق')}</span>
             </span>
+
             {summary.missingOutbound > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangeMissingOnly(!missingOnly);
-                    if (!missingOnly) setMismatchOnly(false);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
-                    missingOnly
-                      ? 'bg-[#FFF3F0] text-[#B12704] font-semibold ring-1 ring-[#F5C2C7]'
-                      : 'text-[#B12704] hover:bg-[#FFF3F0]'
-                  }`}
-                >
-                  <strong className="tabular-nums">{summary.missingOutbound}</strong>
-                  <span>{t('missing', 'ناقص')}</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeMissingOnly(!missingOnly);
+                  if (!missingOnly) setMismatchOnly(false);
+                }}
+                aria-pressed={missingOnly}
+                className={`spring-press inline-flex items-center gap-1.5 h-7 px-3 rounded-full font-semibold whitespace-nowrap border ${
+                  missingOnly
+                    ? 'bg-[#BA1A1A] text-white border-[#BA1A1A] dark:bg-[#FECACA] dark:text-[#5C1414] dark:border-[#FECACA]'
+                    : 'bg-[#FFDAD6] dark:bg-[#5C1414] text-[#BA1A1A] dark:text-[#FECACA] border-transparent hover:border-[#BA1A1A]/40 dark:hover:border-[#FECACA]/40'
+                }`}
+              >
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="tabular-nums">{summary.missingOutbound}</span>
+                <span>{t('missing', 'ناقص')}</span>
+              </button>
             )}
+
             {asinMismatchCount > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMismatchOnly((v) => !v);
-                    if (!mismatchOnly) onChangeMissingOnly(false);
-                  }}
-                  title={t(
-                    'Matched Order ID only — ASIN differs from Outbound',
-                    'تطابق بالـ Order ID بس — الـ ASIN مختلف عن Outbound',
-                  )}
-                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
-                    mismatchOnly
-                      ? 'bg-[#FEF3C7] text-[#92400E] font-semibold ring-1 ring-[#FCD34D]'
-                      : 'text-[#92400E] hover:bg-[#FFFBEB]'
-                  }`}
-                >
-                  <strong className="tabular-nums">{asinMismatchCount}</strong>
-                  <span>{t('ASIN mismatch', 'ASIN مختلف')}</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => {
+                  setMismatchOnly((v) => !v);
+                  if (!mismatchOnly) onChangeMissingOnly(false);
+                }}
+                aria-pressed={mismatchOnly}
+                title={t(
+                  'Matched Order ID only — ASIN differs from Outbound',
+                  'تطابق بالـ Order ID بس — الـ ASIN مختلف عن Outbound',
+                )}
+                className={`spring-press inline-flex items-center gap-1.5 h-7 px-3 rounded-full font-semibold whitespace-nowrap border ${
+                  mismatchOnly
+                    ? 'bg-[#9A4E00] text-white border-[#9A4E00] dark:bg-[#FDE68A] dark:text-[#4A2800] dark:border-[#FDE68A]'
+                    : 'bg-[#FFEEE0] dark:bg-[#4A2800] text-[#7A3E00] dark:text-[#FDE68A] border-[#F5B567]/60 dark:border-[#B45309] hover:border-[#FF9900]'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="tabular-nums">{asinMismatchCount}</span>
+                <span>{t('ASIN mismatch', 'ASIN مختلف')}</span>
+              </button>
             )}
+
             {summary.dedupedOrders > 0 && (
-              <>
-                <span aria-hidden="true" className="hidden sm:inline">·</span>
-                <span className="hidden sm:inline text-[#7B8289] tabular-nums">
-                  {summary.dedupedOrders} {t('deduped', 'مكرر اتشال')}
-                </span>
-              </>
+              <span className="inline-flex items-center h-7 px-3 rounded-full bg-white/80 dark:bg-[#1A222C] border border-[#C5C6CB]/70 dark:border-[#364152] text-[#44474B] dark:text-[#B8C1CE] font-medium tabular-nums whitespace-nowrap">
+                {summary.dedupedOrders} {t('deduped', 'مكرر اتشال')}
+              </span>
             )}
           </div>
         </div>
 
-        {/* Right: Picker Filter + Search + Copy + Export */}
+        {/* Row 2: Picker Filter + Search + Copy + Undo + Export */}
         <div className="flex flex-wrap items-center gap-2">
           {uniquePickers.length > 1 && (
             <select
               value={pickerFilter}
               onChange={(e) => setPickerFilter(e.target.value)}
               aria-label={t('Filter by picker', 'تصفية بالـ Picker')}
-              className="h-8 px-2.5 text-xs bg-white border border-[#D7DDE2] hover:border-[#B5BEC6] rounded-md font-mono text-[#0F1111] focus:outline-none focus:border-[#E47911] transition-colors"
+              className="flex-1 sm:flex-initial min-w-[140px] h-9 px-3.5 text-[13px] bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:border-[#8D95A0] dark:hover:border-[#4B586B] rounded-full font-medium text-[#151C24] dark:text-[#F1F5F9] focus:outline-none focus:border-[#FF9900] transition-colors"
               dir="ltr"
             >
               <option value="ALL">{t('All pickers', 'كل الـ Pickers')}</option>
@@ -678,42 +689,29 @@ export function ResultsStep({
             </select>
           )}
 
-          <div className="relative">
+          <div className="relative flex-1 sm:flex-initial min-w-[180px] sm:w-56">
             <Search
-              className="w-3.5 h-3.5 text-[#565959] absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 text-[#44474B] dark:text-[#B8C1CE] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('Search Order ID, ASIN...', 'بحث...')}
-              className="w-40 sm:w-48 h-8 ps-8 pe-7 text-xs bg-white border border-[#D7DDE2] hover:border-[#B5BEC6] rounded-md focus:outline-none focus:border-[#E47911] transition-colors"
+              placeholder={t('Search Order ID, ASIN...', 'بحث في Order ID أو ASIN...')}
+              className="w-full h-9 ps-9 pe-8 text-[13px] bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:border-[#8D95A0] dark:hover:border-[#4B586B] rounded-full text-[#151C24] dark:text-[#F1F5F9] placeholder:text-[#44474B]/75 dark:placeholder:text-[#B8C1CE]/70 focus:outline-none focus:border-[#FF9900] transition-colors"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label={t('Clear search', 'مسح البحث')}
-                className="absolute end-1.5 top-1/2 -translate-y-1/2 p-0.5 text-[#888C8C] hover:text-[#0F1111]"
+                className="spring-press absolute end-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-white"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
-
-          {canUndoHere && (
-            <button
-              type="button"
-              disabled={undoBusy}
-              onClick={() => void handleUndoCopy()}
-              title={t('Undo your last copy', 'تراجع عن آخر نسخ عملته')}
-              className="h-8 px-2.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#FFF3F0] hover:border-[#F5C2C7] text-[#B12704] text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
-            >
-              <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{t('Undo copy', 'تراجع عن النسخ')}</span>
-            </button>
-          )}
 
           <button
             type="button"
@@ -726,10 +724,10 @@ export function ResultsStep({
                   ? t('Copy with headers (Ctrl+Shift+C)', 'نسخ بالعناوين (Ctrl+Shift+C)')
                   : t('Copy without headers (Ctrl+Shift+C)', 'نسخ من غير عناوين (Ctrl+Shift+C)')
             }
-            className={`h-8 px-3.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 ${
+            className={`spring-press flex-1 sm:flex-initial h-9 px-5 rounded-full text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm disabled:opacity-50 ${
               copiedCount !== null
-                ? 'bg-[#067D62] text-white'
-                : 'bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111]'
+                ? 'bg-[#146C2E] text-white'
+                : 'bg-[#FF9900] hover:bg-[#E47911] text-[#131A22]'
             }`}
           >
             {copiedCount !== null ? (
@@ -747,28 +745,41 @@ export function ResultsStep({
             )}
           </button>
 
+          {canUndoHere && (
+            <button
+              type="button"
+              disabled={undoBusy}
+              onClick={() => void handleUndoCopy()}
+              title={t('Undo your last copy', 'تراجع عن آخر نسخ عملته')}
+              className="spring-press h-9 px-4 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#FFDAD6]/60 dark:hover:bg-[#5C1414]/60 hover:border-[#BA1A1A]/40 text-[#151C24] dark:text-[#F1F5F9] hover:text-[#BA1A1A] dark:hover:text-[#FECACA] text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs disabled:opacity-50"
+            >
+              <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t('Undo copy', 'تراجع')}</span>
+            </button>
+          )}
+
           <div className="relative" ref={exportRef}>
             <button
               type="button"
               disabled={activeCount === 0}
               onClick={() => setExportOpen((v) => !v)}
               aria-expanded={exportOpen}
-              className="h-8 px-2.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] text-[#0F1111] text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+              className="spring-press h-9 px-4 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F8FAFC] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{t('Export', 'تصدير')}</span>
-              <ChevronDown className="w-3 h-3 text-[#565959]" aria-hidden="true" />
+              <ChevronDown className="w-3.5 h-3.5 text-[#44474B] dark:text-[#B8C1CE]" aria-hidden="true" />
             </button>
 
             {exportOpen && (
-              <div className="absolute end-0 mt-1.5 w-44 bg-white border border-[#D7DDE2] rounded-lg shadow-lg py-1 z-30 text-xs">
+              <div className="animate-surface-enter absolute end-0 mt-2 w-48 bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] rounded-2xl shadow-xl py-1.5 z-40 text-[13px]">
                 <button
                   type="button"
                   onClick={() => {
                     downloadTabCsv(activeTab, branch, filteredValidation, filteredBuilder);
                     setExportOpen(false);
                   }}
-                  className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
+                  className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9]"
                 >
                   {t('CSV (current tab)', 'CSV (الجدول ده)')}
                 </button>
@@ -778,18 +789,18 @@ export function ResultsStep({
                     downloadTabXlsx(activeTab, branch, filteredValidation, filteredBuilder);
                     setExportOpen(false);
                   }}
-                  className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
+                  className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9]"
                 >
                   {t('Excel (current tab)', 'Excel (الجدول ده)')}
                 </button>
-                <div className="my-1 border-t border-[#EAEDED]" />
+                <div className="my-1 border-t border-[#E2E6EC] dark:border-[#263140]" />
                 <button
                   type="button"
                   onClick={() => {
                     downloadCombinedWorkbook(output, branch);
                     setExportOpen(false);
                   }}
-                  className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111] font-medium"
+                  className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9] font-semibold"
                 >
                   {t('Both Sheets (.xlsx)', 'الشيتين مع بعض (.xlsx)')}
                 </button>
@@ -799,257 +810,282 @@ export function ResultsStep({
         </div>
       </div>
 
-      {/* Offline, Error, or Conflict Copy Guard Notice */}
-      {(copyOffline || copyConflictWarning || copyLogError) && (
-        <div
-          className={`px-4 py-2 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${
-            copyConflictWarning || copyLogError
-              ? 'bg-[#FFF5F5] border-[#F5C2C7] text-[#B12704]'
-              : 'bg-[#FFF8EB] border-[#F0D194] text-[#7A4F01]'
-          }`}
-        >
-          <span className="break-words">
-            {copyConflictWarning ||
-              (copyLogError
-                ? t(
-                    `Could not load cloud copy log — using local log (teammates’ copies are not checked).`,
-                    `مقدرناش نحمّل سجل النسخ من السحابة — شغالين بالسجل المحلي (مراجعناش نسخ زمايلك).`,
-                  )
-                : t(
-                    'Copy guard is local (offline or signed out) — teammates’ copies in the last 7 days are not checked.',
-                    'سجل النسخ شغال محلي بس (أوفلاين أو مش مسجل دخول) — مراجعناش نسخ زمايلك في آخر 7 أيام.',
-                  ))}
-          </span>
-          {copyConflictWarning && (
-            <button
-              type="button"
-              onClick={() => setCopyConflictWarning(null)}
-              aria-label={t('Dismiss', 'اقفل')}
-              className="p-0.5 hover:opacity-75"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      )}
+      {/* Solid Results Table Card */}
+      <section className="card-surface rounded-[24px] overflow-hidden">
+        {/* Offline, Error, or Conflict Copy Guard Notice */}
+        {(copyOffline || copyConflictWarning || copyLogError) && (
+          <div
+            className={`px-4 sm:px-5 py-2.5 border-b text-xs font-medium flex flex-wrap items-center justify-between gap-2 ${
+              copyConflictWarning || copyLogError
+                ? 'bg-[#FFDAD6] dark:bg-[#5C1414] border-[#BA1A1A]/25 dark:border-[#FECACA]/20 text-[#7F1111] dark:text-[#FECACA]'
+                : 'bg-[#FFEEE0] dark:bg-[#4A2800] border-[#F5B567] dark:border-[#B45309] text-[#7A3E00] dark:text-[#FDE68A]'
+            }`}
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="break-words">
+                {copyConflictWarning ||
+                  (copyLogError
+                    ? t(
+                        `Could not load cloud copy log — using local log (teammates’ copies are not checked).`,
+                        `مقدرناش نحمّل سجل النسخ من السحابة — شغالين بالسجل المحلي (مراجعناش نسخ زمايلك).`,
+                      )
+                    : t(
+                        'Copy guard is local (offline or signed out) — teammates’ copies in the last 7 days are not checked.',
+                        'سجل النسخ شغال محلي بس (أوفلاين أو مش مسجل دخول) — مراجعناش نسخ زمايلك في آخر 7 أيام.',
+                      ))}
+              </span>
+            </div>
+            {copyConflictWarning && (
+              <button
+                type="button"
+                onClick={() => setCopyConflictWarning(null)}
+                aria-label={t('Dismiss', 'اقفل')}
+                className="p-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
-      {/* Scrollable Table with Sticky Header */}
-      <div className="overflow-auto max-h-[calc(100vh-285px)] min-h-[260px]">
-        {activeTab === 'builder' ? (
-          <table className="w-full text-xs border-collapse min-w-[860px]">
-            <thead>
-              <tr>{READY_BUILDER_HEADERS.map(renderSortHeader)}</tr>
-            </thead>
-            <tbody className="divide-y divide-[#EFF2F4]">
-              {pageBuilder.map((row) => {
-                const orderCellKey = `b-o-${row.orderId}-${row.asin}`;
-                const asinCellKey = `b-a-${row.orderId}-${row.asin}`;
-                return (
-                  <tr
-                    key={`${row.orderId}-${row.asin}`}
-                    className={`transition-colors ${
-                      !row.matched
-                        ? 'bg-[#FFF5F3] hover:bg-[#FFECE8]'
-                        : row.asinMismatch
-                          ? 'bg-[#FFFBEB] hover:bg-[#FEF3C7]'
-                          : 'hover:bg-[#F7F9FB]'
-                    }`}
-                  >
-                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
-                      {formatDisplayDate(row.shipIso) || row.date}
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopySingleCell(orderCellKey, row.orderId)}
-                        title={t('Click to copy Order ID', 'دوس عشان تنسخ Order ID')}
-                        className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
+        {/* Horizontally Scrollable Solid Table with Sticky Header */}
+        <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-300px)] min-h-[260px]">
+          {activeTab === 'builder' ? (
+            <table className="w-full text-[13px] border-collapse min-w-[880px]">
+              <thead>
+                <tr>{READY_BUILDER_HEADERS.map(renderSortHeader)}</tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E6EC] dark:divide-[#263140]">
+                {pageBuilder.map((row) => {
+                  const orderCellKey = `b-o-${row.orderId}-${row.asin}`;
+                  const asinCellKey = `b-a-${row.orderId}-${row.asin}`;
+                  return (
+                    <tr
+                      key={`${row.orderId}-${row.asin}`}
+                      className={`transition-colors ${
+                        !row.matched
+                          ? 'bg-[var(--row-err-bg)] hover:bg-[var(--row-err-hover)]'
+                          : row.asinMismatch
+                            ? 'bg-[var(--row-warn-bg)] hover:bg-[var(--row-warn-hover)]'
+                            : 'hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C]'
+                      }`}
+                    >
+                      <td
+                        className="px-3.5 py-3 whitespace-nowrap font-mono text-xs tabular-nums text-[#151C24] dark:text-[#F1F5F9]"
+                        dir="ltr"
                       >
-                        <span>{row.orderId}</span>
-                        {copiedCellKey === orderCellKey && (
-                          <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
+                        {formatDisplayDate(row.shipIso) || row.date}
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs font-medium text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopySingleCell(orderCellKey, row.orderId)}
+                          title={t('Click to copy Order ID', 'دوس عشان تنسخ Order ID')}
+                          className="inline-flex items-center gap-1 hover:text-[#E47911] dark:hover:text-[#FF9900] transition-colors"
+                        >
+                          <span>{row.orderId}</span>
+                          {copiedCellKey === orderCellKey && (
+                            <Check className="w-3.5 h-3.5 text-[#146C2E] dark:text-[#A7F3D0]" aria-hidden="true" />
+                          )}
+                        </button>
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs font-medium text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopySingleCell(asinCellKey, row.asin)}
+                          title={t('Click to copy ASIN', 'دوس عشان تنسخ ASIN')}
+                          className="inline-flex items-center gap-1 hover:text-[#E47911] dark:hover:text-[#FF9900] transition-colors"
+                        >
+                          <span>{row.asin}</span>
+                          {copiedCellKey === asinCellKey && (
+                            <Check className="w-3.5 h-3.5 text-[#146C2E] dark:text-[#A7F3D0]" aria-hidden="true" />
+                          )}
+                        </button>
+                      </td>
+                      <td className="px-3.5 py-3 max-w-[280px] truncate text-[#151C24] dark:text-[#F1F5F9]" title={row.product}>
+                        {row.product}
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs font-medium text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        {row.matched ? (
+                          row.picker || '—'
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#FFDAD6] dark:bg-[#5C1414] text-[#BA1A1A] dark:text-[#FECACA] text-[11px] font-sans font-semibold">
+                            {t('Missing pick', 'سحب مفقود')}
+                          </span>
                         )}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopySingleCell(asinCellKey, row.asin)}
-                        title={t('Click to copy ASIN', 'دوس عشان تنسخ ASIN')}
-                        className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
-                      >
-                        <span>{row.asin}</span>
-                        {copiedCellKey === asinCellKey && (
-                          <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs tabular-nums text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        {row.matched ? (
+                          extractOutboundDateOnly(row.outbound)
+                        ) : (
+                          <span className="text-[#44474B] dark:text-[#B8C1CE]">—</span>
                         )}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2.5 max-w-[270px] truncate text-[#0F1111]" title={row.product}>
-                      {row.product}
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                      {row.picker || '—'}
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums" dir="ltr">
-                      {row.matched ? (
-                        extractOutboundDateOnly(row.outbound)
-                      ) : (
-                        <span className="text-[#B12704] font-medium">{t('Missing', 'ناقص')}</span>
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs tabular-nums text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        {row.pickTimestamp || '—'}
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        {row.pickLocation || '—'}
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap text-end font-mono text-xs font-medium tabular-nums text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        {row.quantity || '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {pageBuilder.length === 0 && (
+                  <tr>
+                    <td colSpan={9} className="px-4 py-14 text-center text-[13px] text-[#44474B] dark:text-[#B8C1CE]">
+                      {t('No matching rows.', 'مفيش صفوف مطابقة.')}{' '}
+                      {hasActiveFilters && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuery('');
+                            setPickerFilter('ALL');
+                            setMismatchOnly(false);
+                            onChangeMissingOnly(false);
+                          }}
+                          className="text-[#E47911] dark:text-[#FF9900] hover:underline font-semibold ms-1"
+                        >
+                          {t('Reset filters', 'شيل الفلاتر')}
+                        </button>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap font-mono tabular-nums text-[#0F1111]" dir="ltr">
-                      {row.pickTimestamp || '—'}
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                      {row.pickLocation || '—'}
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap text-end font-mono tabular-nums text-[#0F1111]" dir="ltr">
-                      {row.quantity || '—'}
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full text-[13px] border-collapse min-w-[760px]">
+              <thead>
+                <tr>{READY_VALIDATION_HEADERS.map(renderSortHeader)}</tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E6EC] dark:divide-[#263140]">
+                {pageValidation.map((row) => {
+                  const orderCellKey = `v-o-${row.orderId}-${row.asin}`;
+                  const asinCellKey = `v-a-${row.orderId}-${row.asin}`;
+                  return (
+                    <tr
+                      key={`${row.orderId}-${row.asin}`}
+                      className={`transition-colors ${
+                        !row.matched
+                          ? 'bg-[var(--row-err-bg)] hover:bg-[var(--row-err-hover)]'
+                          : row.asinMismatch
+                            ? 'bg-[var(--row-warn-bg)] hover:bg-[var(--row-warn-hover)]'
+                            : 'hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C]'
+                      }`}
+                    >
+                      <td
+                        className="px-3.5 py-3 whitespace-nowrap font-mono text-xs tabular-nums text-[#151C24] dark:text-[#F1F5F9]"
+                        dir="ltr"
+                      >
+                        {formatDisplayDate(row.shipIso) || row.date}
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs font-medium text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopySingleCell(orderCellKey, row.orderId)}
+                          title={t('Click to copy Order ID', 'دوس عشان تنسخ Order ID')}
+                          className="inline-flex items-center gap-1 hover:text-[#E47911] dark:hover:text-[#FF9900] transition-colors"
+                        >
+                          <span>{row.orderId}</span>
+                          {copiedCellKey === orderCellKey && (
+                            <Check className="w-3.5 h-3.5 text-[#146C2E] dark:text-[#A7F3D0]" aria-hidden="true" />
+                          )}
+                        </button>
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs font-medium text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopySingleCell(asinCellKey, row.asin)}
+                          title={t('Click to copy ASIN', 'دوس عشان تنسخ ASIN')}
+                          className="inline-flex items-center gap-1 hover:text-[#E47911] dark:hover:text-[#FF9900] transition-colors"
+                        >
+                          <span>{row.asin}</span>
+                          {copiedCellKey === asinCellKey && (
+                            <Check className="w-3.5 h-3.5 text-[#146C2E] dark:text-[#A7F3D0]" aria-hidden="true" />
+                          )}
+                        </button>
+                      </td>
+                      <td className="px-3.5 py-3 max-w-[300px] truncate text-[#151C24] dark:text-[#F1F5F9]" title={row.product}>
+                        {row.product}
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        {row.concessionReason}
+                      </td>
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs font-medium text-[#151C24] dark:text-[#F1F5F9]" dir="ltr">
+                        {row.matched ? (
+                          row.picker || '—'
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#FFDAD6] dark:bg-[#5C1414] text-[#BA1A1A] dark:text-[#FECACA] text-[11px] font-sans font-semibold">
+                            {t('Missing pick', 'سحب مفقود')}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {pageValidation.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-14 text-center text-[13px] text-[#44474B] dark:text-[#B8C1CE]">
+                      {t('No matching rows.', 'مفيش صفوف مطابقة.')}{' '}
+                      {hasActiveFilters && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuery('');
+                            setPickerFilter('ALL');
+                            setMismatchOnly(false);
+                            onChangeMissingOnly(false);
+                          }}
+                          className="text-[#E47911] dark:text-[#FF9900] hover:underline font-semibold ms-1"
+                        >
+                          {t('Reset filters', 'شيل الفلاتر')}
+                        </button>
+                      )}
                     </td>
                   </tr>
-                );
-              })}
-              {pageBuilder.length === 0 && (
-                <tr>
-                  <td colSpan={9} className="px-4 py-12 text-center text-xs text-[#565959]">
-                    {t('No matching rows.', 'مفيش صفوف مطابقة.')}{' '}
-                    {hasActiveFilters && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuery('');
-                          setPickerFilter('ALL');
-                          setMismatchOnly(false);
-                          onChangeMissingOnly(false);
-                        }}
-                        className="text-[#007185] hover:underline font-medium ms-1"
-                      >
-                        {t('Reset filters', 'شيل الفلاتر')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        ) : (
-          <table className="w-full text-xs border-collapse min-w-[740px]">
-            <thead>
-              <tr>{READY_VALIDATION_HEADERS.map(renderSortHeader)}</tr>
-            </thead>
-            <tbody className="divide-y divide-[#EFF2F4]">
-              {pageValidation.map((row) => {
-                const orderCellKey = `v-o-${row.orderId}-${row.asin}`;
-                const asinCellKey = `v-a-${row.orderId}-${row.asin}`;
-                return (
-                  <tr
-                    key={`${row.orderId}-${row.asin}`}
-                    className={`transition-colors ${
-                      !row.matched
-                        ? 'bg-[#FFF5F3] hover:bg-[#FFECE8]'
-                        : row.asinMismatch
-                          ? 'bg-[#FFFBEB] hover:bg-[#FEF3C7]'
-                          : 'hover:bg-[#F7F9FB]'
-                    }`}
-                  >
-                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums text-[#0F1111]" dir="ltr">
-                      {formatDisplayDate(row.shipIso) || row.date}
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopySingleCell(orderCellKey, row.orderId)}
-                        title={t('Click to copy Order ID', 'دوس عشان تنسخ Order ID')}
-                        className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
-                      >
-                        <span>{row.orderId}</span>
-                        {copiedCellKey === orderCellKey && (
-                          <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
-                        )}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopySingleCell(asinCellKey, row.asin)}
-                        title={t('Click to copy ASIN', 'دوس عشان تنسخ ASIN')}
-                        className="inline-flex items-center gap-1 hover:text-[#007185] transition-colors"
-                      >
-                        <span>{row.asin}</span>
-                        {copiedCellKey === asinCellKey && (
-                          <Check className="w-3 h-3 text-[#067D62]" aria-hidden="true" />
-                        )}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2.5 max-w-[300px] truncate text-[#0F1111]" title={row.product}>
-                      {row.product}
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap text-[#0F1111]" dir="ltr">
-                      {row.concessionReason}
-                    </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[#0F1111]" dir="ltr">
-                      {row.picker || '—'}
-                    </td>
-                  </tr>
-                );
-              })}
-              {pageValidation.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-xs text-[#565959]">
-                    {t('No matching rows.', 'مفيش صفوف مطابقة.')}{' '}
-                    {hasActiveFilters && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuery('');
-                          setPickerFilter('ALL');
-                          setMismatchOnly(false);
-                          onChangeMissingOnly(false);
-                        }}
-                        className="text-[#007185] hover:underline font-medium ms-1"
-                      >
-                        {t('Reset filters', 'شيل الفلاتر')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      {/* Pagination only when needed */}
-      {totalPages > 1 && (
-        <div className="px-4 py-2.5 border-t border-[#EAEDED] bg-[#FAFAFB] flex items-center justify-between text-xs text-[#565959]">
-          <span className="tabular-nums">
-            {startIdx + 1}–{Math.min(startIdx + PAGE_SIZE, activeCount)} / {activeCount}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              aria-label={t('Previous page', 'الصفحة السابقة')}
-              className="h-7 w-7 rounded-md bg-white border border-[#D7DDE2] inline-flex items-center justify-center hover:bg-[#F3F5F7] disabled:opacity-40"
-            >
-              <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
-            </button>
-            <span className="px-1.5 tabular-nums text-[#0F1111]">
-              {safePage} / {totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              aria-label={t('Next page', 'الصفحة التالية')}
-              className="h-7 w-7 rounded-md bg-white border border-[#D7DDE2] inline-flex items-center justify-center hover:bg-[#F3F5F7] disabled:opacity-40"
-            >
-              <ChevronRight className="w-4 h-4 rtl:rotate-180" />
-            </button>
-          </div>
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
-      )}
+
+        {/* Pagination only when needed */}
+        {totalPages > 1 && (
+          <div className="px-4 sm:px-5 py-3 border-t border-[#E2E6EC] dark:border-[#263140] bg-[#F8FAFC] dark:bg-[#1A222C] flex items-center justify-between text-xs text-[#44474B] dark:text-[#B8C1CE]">
+            <span className="font-mono tabular-nums">
+              {startIdx + 1}–{Math.min(startIdx + PAGE_SIZE, activeCount)} / {activeCount}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                aria-label={t('Previous page', 'الصفحة السابقة')}
+                className="spring-press h-8 w-8 rounded-full bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] inline-flex items-center justify-center hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] disabled:opacity-40"
+              >
+                <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
+              </button>
+              <span className="px-2 font-mono font-semibold tabular-nums text-[#151C24] dark:text-[#F1F5F9]">
+                {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                aria-label={t('Next page', 'الصفحة التالية')}
+                className="spring-press h-8 w-8 rounded-full bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] inline-flex items-center justify-center hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] disabled:opacity-40"
+              >
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
       <CopyGuardModal
         open={copyModalOpen}
         duplicates={copyModalDuplicates}
@@ -1064,6 +1100,6 @@ export function ResultsStep({
         }}
         onCancel={() => setCopyModalOpen(false)}
       />
-    </section>
+    </div>
   );
 }

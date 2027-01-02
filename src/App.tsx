@@ -1,9 +1,14 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AlertCircle,
+  Calendar,
   CheckCircle2,
   ChevronDown,
+  CloudUpload,
+  FileUp,
+  FlaskConical,
   Play,
+  PlayCircle,
   Settings,
   Trash2,
   Upload,
@@ -1062,7 +1067,15 @@ export function App() {
   const hasAnyData = concCount > 0 || outCount > 0 || branchState.output !== null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#EEF1F3] text-[#0F1111]">
+    <div className="relative min-h-screen flex flex-col text-[#151C24] dark:text-[#F1F5F9]">
+      {/* Fixed ambient Liquid Glass background with sharp orange & navy shapes */}
+      <div className="ambient-canvas" aria-hidden="true">
+        <div className="ambient-shape-navy" />
+        <div className="ambient-shape-orange" />
+        <div className="ambient-accent-ring" />
+        <div className="ambient-shape-bottom" />
+      </div>
+
       <Header
         branches={branches}
         activeBranch={branchState.branch}
@@ -1079,10 +1092,10 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 end-5 z-50 max-w-sm px-4 py-2.5 rounded-lg border shadow-lg text-xs sm:text-[13px] flex items-center gap-2.5 transition-opacity ${
+          className={`animate-modal-pop fixed bottom-5 end-5 z-50 max-w-sm px-4 py-3 rounded-2xl border shadow-2xl text-xs sm:text-[13px] flex items-center gap-2.5 ${
             toast.kind === 'error'
-              ? 'bg-[#FFF5F5] border-[#F5C2C7] text-[#B12704]'
-              : 'bg-[#131921] border-[#263241] text-white'
+              ? 'bg-[#FFDAD6] dark:bg-[#5C1414] border-[#BA1A1A]/35 dark:border-[#FECACA]/30 text-[#7F1111] dark:text-[#FECACA]'
+              : 'bg-[#131A22] border-white/20 text-white'
           }`}
         >
           {toast.kind === 'error' ? (
@@ -1090,12 +1103,12 @@ export function App() {
           ) : (
             <CheckCircle2 className="w-4 h-4 text-[#FF9900] shrink-0" aria-hidden="true" />
           )}
-          <span className="font-medium">{toast.text}</span>
+          <span className="font-medium leading-snug">{toast.text}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
             aria-label={t('Dismiss', 'إغلاق')}
-            className="ms-1 p-0.5 opacity-70 hover:opacity-100"
+            className="spring-press ms-1 p-1 rounded-full opacity-75 hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/10"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1103,29 +1116,32 @@ export function App() {
       )}
 
       {/* Main Single-Page Workspace */}
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-5 space-y-4">
+      <main className="flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4">
         {!hydrating && authReady && firebaseUser && !canAccessActiveBranch && (
-          <div className="px-4 py-2.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-xs text-[#B12704] flex flex-wrap items-center justify-between gap-2">
-            <span>
-              {userAccess.status === 'no_access'
-                ? t(
-                    `No access: ${userAccess.email ?? ''} is not an active member. Ask the admin to grant access. Local file processing still works without sign-in.`,
-                    `لا توجد صلاحية: الحساب ${userAccess.email ?? ''} غير مضاف أو معطّل. تواصل مع المسؤول لتفعيل الوصول. معالجة الملفات المحلية لا تزال تعمل بدون تسجيل دخول.`,
-                  )
-                : userAccess.status === 'unverified'
+          <div className="animate-surface-enter px-4 py-3 rounded-2xl bg-[#FFDAD6] dark:bg-[#5C1414] border border-[#BA1A1A]/30 dark:border-[#FECACA]/25 text-xs sm:text-[13px] text-[#7F1111] dark:text-[#FECACA] flex flex-wrap items-center justify-between gap-2 shadow-sm">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="font-medium">
+                {userAccess.status === 'no_access'
                   ? t(
-                      'No access: your Google email is not verified. Local file processing still works.',
-                      'لا توجد صلاحية: بريد Google غير موثّق. معالجة الملفات المحلية لا تزال تعمل.',
+                      `No access: ${userAccess.email ?? ''} is not an active member. Ask the admin to grant access. Local file processing still works without sign-in.`,
+                      `لا توجد صلاحية: الحساب ${userAccess.email ?? ''} غير مضاف أو معطّل. تواصل مع المسؤول لتفعيل الوصول. معالجة الملفات المحلية لا تزال تعمل بدون تسجيل دخول.`,
                     )
-                  : t(
-                      `No cloud access to branch ${branchState.branch}. Local file processing still works.`,
-                      `لا توجد صلاحية وصول سحابي للفرع ${branchState.branch}. معالجة الملفات المحلية لا تزال تعمل.`,
-                    )}
-            </span>
+                  : userAccess.status === 'unverified'
+                    ? t(
+                        'No access: your Google email is not verified. Local file processing still works.',
+                        'لا توجد صلاحية: بريد Google غير موثّق. معالجة الملفات المحلية لا تزال تعمل.',
+                      )
+                    : t(
+                        `No cloud access to branch ${branchState.branch}. Local file processing still works.`,
+                        `لا توجد صلاحية وصول سحابي للفرع ${branchState.branch}. معالجة الملفات المحلية لا تزال تعمل.`,
+                      )}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => void handleSignOut()}
-              className="underline font-medium hover:opacity-80 whitespace-nowrap"
+              className="spring-press h-7 px-3 rounded-full bg-white/85 dark:bg-black/30 border border-[#BA1A1A]/30 dark:border-[#FECACA]/30 text-[#7F1111] dark:text-[#FECACA] text-xs font-semibold hover:bg-white whitespace-nowrap"
             >
               {t('Sign out', 'تسجيل الخروج')}
             </button>
@@ -1133,9 +1149,9 @@ export function App() {
         )}
 
         {hydrating ? (
-          <div className="card-surface rounded-lg p-6 space-y-3">
-            <div className="h-12 bg-[#F3F5F7] rounded-md animate-pulse" />
-            <div className="h-72 bg-[#F3F5F7] rounded-md animate-pulse" />
+          <div className="card-surface rounded-[24px] p-6 space-y-4">
+            <div className="h-14 bg-[#F8FAFC] dark:bg-[#1A222C] rounded-2xl animate-pulse" />
+            <div className="h-72 bg-[#F8FAFC] dark:bg-[#1A222C] rounded-2xl animate-pulse" />
           </div>
         ) : activeView === 'access' && userAccess.isAdmin ? (
           <AccessView
@@ -1166,305 +1182,558 @@ export function App() {
           />
         ) : (
           <>
-            {/* Unified Upload + Days + Run Card */}
-            <section
-              className={`rounded-lg transition-colors overflow-visible ${
-                dragOver
-                  ? 'bg-[#FFFDF5] border-2 border-dashed border-[#FF9900]'
-                  : 'card-surface'
-              }`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (!busy) setDragOver(true);
+            {/* Hidden shared file input */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".xlsx,.xls,.csv"
+              onChange={(e) => {
+                if (e.target.files?.length) void handleImportFiles(e.target.files);
+                e.target.value = '';
               }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={handleDrop}
-            >
-              {/* Upload Row */}
-              <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-3 min-w-0">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    accept=".xlsx,.xls,.csv"
-                    onChange={(e) => {
-                      if (e.target.files?.length) void handleImportFiles(e.target.files);
-                      e.target.value = '';
-                    }}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="h-9 px-3.5 rounded-md bg-white border border-[#D7DDE2] hover:bg-[#F7F8FA] hover:border-[#B5BEC6] text-[#0F1111] text-xs sm:text-[13px] font-medium inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
-                  >
-                    <Upload className="w-4 h-4 text-[#565959]" aria-hidden="true" />
-                    <span>{t('Upload files', 'رفع ملفات')}</span>
-                  </button>
+              className="hidden"
+            />
 
-                  {concCount === 0 && outCount === 0 ? (
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#565959]">
-                      <span>{t('Drop .xlsx, .xls, or .csv here', 'اسحب ملفات .xlsx أو .xls أو .csv هنا')}</span>
-                      <span aria-hidden="true">·</span>
+            {concCount === 0 && outCount === 0 ? (
+              /* Empty State — Solid Card matching Mockup 1 & 12 */
+              <section
+                className={`animate-surface-enter rounded-[24px] overflow-visible transition-all duration-200 ${
+                  dragOver
+                    ? 'bg-[#FFEEE0] dark:bg-[#2A1B08] border-2 border-dashed border-[#FF9900] shadow-lg'
+                    : 'card-surface'
+                }`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!busy) setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={handleDrop}
+              >
+                <div className="p-4 sm:p-6 space-y-5">
+                  {/* 3-Step Guide Cards */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="flex items-center gap-3.5 px-4 py-3.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#E2E6EC] dark:border-[#263140]">
+                      <div className="w-10 h-10 rounded-full bg-[#131A22] dark:bg-[#FF9900] text-white dark:text-[#131A22] flex items-center justify-center shrink-0">
+                        <FileUp className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-semibold text-[#151C24] dark:text-[#F1F5F9]">
+                          {t('1. Upload files', '١. ارفع الملفات')}
+                        </div>
+                        <div className="text-xs text-[#44474B] dark:text-[#B8C1CE]">
+                          {t('Concession & Outbound sheets', 'شيتات الـ Concession والـ Outbound')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3.5 px-4 py-3.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#E2E6EC] dark:border-[#263140]">
+                      <div className="w-10 h-10 rounded-full bg-[#E6EBF1] dark:bg-[#263140] text-[#44474B] dark:text-[#B8C1CE] flex items-center justify-center shrink-0">
+                        <Calendar className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-semibold text-[#151C24] dark:text-[#F1F5F9]">
+                          {t('2. Pick days', '٢. اختار الأيام')}
+                        </div>
+                        <div className="text-xs text-[#44474B] dark:text-[#B8C1CE]">
+                          {t('Filter specific concession dates', 'حدد أيام الـ Concession اللي عايزها')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3.5 px-4 py-3.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#1A222C] border border-[#E2E6EC] dark:border-[#263140]">
+                      <div className="w-10 h-10 rounded-full bg-[#E6EBF1] dark:bg-[#263140] text-[#44474B] dark:text-[#B8C1CE] flex items-center justify-center shrink-0">
+                        <PlayCircle className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-semibold text-[#151C24] dark:text-[#F1F5F9]">
+                          {t('3. Run', '٣. شغّل المطابقة')}
+                        </div>
+                        <div className="text-xs text-[#44474B] dark:text-[#B8C1CE]">
+                          {t('Match orders to pick records', 'طابق الطلبات بسجلات السحب')}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Dashed Dropzone */}
+                  <div
+                    className={`rounded-[20px] border-2 border-dashed px-5 py-10 sm:py-14 text-center transition-colors ${
+                      dragOver
+                        ? 'border-[#FF9900] bg-[#FFF4E5]/70 dark:bg-[#4A2800]/30'
+                        : 'border-[#C5C6CB] dark:border-[#364152] bg-[#F8FAFC]/60 dark:bg-[#1A222C]/40'
+                    }`}
+                  >
+                    <div className="mx-auto w-14 h-14 rounded-full bg-[#FFEEE0] dark:bg-[#4A2800] text-[#7A3E00] dark:text-[#FF9900] flex items-center justify-center mb-4 shadow-xs">
+                      <CloudUpload className="w-6 h-6" aria-hidden="true" />
+                    </div>
+                    <h1 className="font-heading text-[20px] sm:text-[22px] font-bold tracking-tight text-[#151C24] dark:text-[#F1F5F9] mb-1.5">
+                      {t(
+                        'Drop your Concession and Outbound files here',
+                        'اسحب ملفات Concession و Outbound هنا',
+                      )}
+                    </h1>
+                    <p className="text-[13px] sm:text-sm text-[#44474B] dark:text-[#B8C1CE] max-w-lg mx-auto mb-6">
+                      {t(
+                        'Supports .xlsx, .xls, or .csv workbooks exported from warehouse tools.',
+                        'بيدعم ملفات .xlsx أو .xls أو .csv المصدّرة من أدوات المستودع.',
+                      )}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="spring-press h-10 px-5 rounded-full bg-[#131A22] hover:bg-[#1F2A37] dark:bg-[#F1F5F9] dark:hover:bg-white text-white dark:text-[#131A22] text-[13px] font-semibold inline-flex items-center gap-2 shadow-sm disabled:opacity-50"
+                      >
+                        <Upload className="w-4 h-4" aria-hidden="true" />
+                        <span>{t('Upload files', 'رفع ملفات')}</span>
+                      </button>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={handleLoadSample}
-                        className="text-[#007185] hover:text-[#C7511F] hover:underline font-medium"
+                        className="spring-press h-10 px-4 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F8FAFC] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] text-[13px] font-medium inline-flex items-center gap-2 disabled:opacity-50"
                       >
-                        {t('Load sample', 'تجربة البيانات')}
+                        <FlaskConical
+                          className="w-4 h-4 text-[#E47911] dark:text-[#FF9900]"
+                          aria-hidden="true"
+                        />
+                        <span>{t('Load sample', 'تجربة البيانات')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsOpen(true)}
+                        className="spring-press h-10 px-4 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F8FAFC] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] text-[13px] font-medium inline-flex items-center gap-2"
+                      >
+                        <Settings className="w-4 h-4 text-[#44474B] dark:text-[#B8C1CE]" aria-hidden="true" />
+                        <span>{t('Settings', 'الإعدادات')}</span>
                       </button>
                     </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#565959]">
+                  </div>
+                </div>
+
+                {/* Progress Bar (only while busy) */}
+                {progress && (
+                  <div className="px-5 pb-4 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-[#44474B] dark:text-[#B8C1CE]">
+                      <span>{progress.message}</span>
+                      <span className="tabular-nums font-mono">{progress.percent}%</span>
+                    </div>
+                    <div className="h-2 w-full bg-[#E2E6EC] dark:bg-[#263140] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#FF9900] rounded-full transition-all duration-200"
+                        style={{ width: `${progress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Detected File Types (Phase 2) */}
+                {fileDetections.length > 0 && (
+                  <div className="px-5 py-2.5 bg-[#F8FAFC] dark:bg-[#1A222C] border-t border-[#E2E6EC] dark:border-[#263140] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-[#44474B] dark:text-[#B8C1CE]">
+                        {t('Detected:', 'النوع المكتشف:')}
+                      </span>
+                      {fileDetections.map((fd, idx) => (
+                        <span
+                          key={`${fd.name}-${idx}`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-medium ${
+                            fd.kind === 'rejected'
+                              ? 'bg-[#FFDAD6] dark:bg-[#5C1414] border-[#BA1A1A]/25 text-[#BA1A1A] dark:text-[#FECACA]'
+                              : fd.kind === 'concession'
+                                ? 'bg-[#E6F4EA] dark:bg-[#0F3D29] border-[#146C2E]/25 text-[#146C2E] dark:text-[#A7F3D0]'
+                                : 'bg-white dark:bg-[#131A22] border-[#C5C6CB] dark:border-[#364152] text-[#151C24] dark:text-[#F1F5F9]'
+                          }`}
+                        >
+                          <span className="truncate max-w-[180px]" title={fd.name} dir="ltr">
+                            {fd.name}
+                          </span>
+                          <span className="font-semibold">
+                            {fd.kind === 'concession'
+                              ? '· Concession'
+                              : fd.kind === 'outbound'
+                                ? '· Outbound'
+                                : `· ${t('Rejected', 'مرفوض')}`}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFileDetections([])}
+                      aria-label={t('Dismiss detected files', 'اخفي القائمة')}
+                      className="spring-press p-1 rounded-full text-[#44474B] dark:text-[#B8C1CE] hover:bg-black/5 dark:hover:bg-white/10"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Warnings / Unknown Reasons */}
+                {(warnings.length > 0 ||
+                  unknownReasons.length > 0 ||
+                  (branchState.config.newReasons?.length ?? 0) > 0) && (
+                  <div className="px-5 py-2.5 bg-[#FFEEE0] dark:bg-[#4A2800] border-t border-[#F5B567] dark:border-[#B45309] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7A3E00] dark:text-[#FDE68A]">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-medium">
+                      {warnings.map((w, i) => (
+                        <span key={i}>{w}</span>
+                      ))}
+                      {(branchState.config.newReasons?.length ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSettingsOpen(true)}
+                          className="underline font-semibold hover:opacity-80"
+                        >
+                          {t(
+                            `${branchState.config.newReasons!.length} new reason(s) added disabled — review in Settings`,
+                            `${branchState.config.newReasons!.length} سبب جديد اتضافوا متعطلين — راجعهم في الإعدادات`,
+                          )}
+                        </button>
+                      )}
+                      {unknownReasons.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSettingsOpen(true)}
+                          className="underline font-semibold hover:opacity-80"
+                        >
+                          {t(
+                            `${unknownReasons.length} new reason(s) found — review in Settings`,
+                            `لقينا ${unknownReasons.length} سبب جديد — راجعهم في الإعدادات`,
+                          )}
+                        </button>
+                      )}
+                    </div>
+                    {warnings.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setWarnings([])}
+                        aria-label={t('Dismiss warnings', 'اقفل التحذيرات')}
+                        className="p-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Bottom Days + Run Strip */}
+                <div className="px-4 sm:px-6 py-3.5 bg-[#F8FAFC] dark:bg-[#1A222C] border-t border-[#E2E6EC] dark:border-[#263140] rounded-b-[24px] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="text-[13px] font-medium text-[#44474B] dark:text-[#B8C1CE]">
+                      {t('Days:', 'الأيام:')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdateConfig({
+                          ...branchState.config,
+                          selectedDaysMode: 'ALL',
+                          selectedDays: [],
+                        })
+                      }
+                      className="spring-press h-8 px-3.5 text-xs font-semibold rounded-full border bg-white dark:bg-[#131A22] text-[#151C24] dark:text-[#F1F5F9] border-[#C5C6CB] dark:border-[#364152]"
+                    >
+                      {t('ALL', 'الكل')}
+                    </button>
+                    <span className="text-xs sm:text-[13px] text-[#44474B] dark:text-[#B8C1CE]">
+                      {t('Upload a Concession file to pick days', 'ارفع ملف Concession لاختيار الأيام')}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy || concCount === 0}
+                    onClick={() => void handleRunRecon()}
+                    title={t('Run reconciliation (Ctrl+Enter)', 'تشغيل المطابقة (Ctrl+Enter)')}
+                    className="spring-press h-9 px-6 rounded-full bg-[#FF9900] text-[#131A22] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:bg-[#FFD699] dark:disabled:bg-[#5E3A00] disabled:text-[#6B4A16] dark:disabled:text-[#FDE68A]/70 disabled:cursor-not-allowed"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                    <span>{t('Run', 'تشغيل')}</span>
+                  </button>
+                </div>
+              </section>
+            ) : (
+              /* Files Loaded — Liquid Glass Floating Toolbar matching Mockup 2, 4, 10, 13 */
+              <section
+                className={`animate-surface-enter rounded-[24px] overflow-visible transition-all duration-200 ${
+                  dragOver
+                    ? 'bg-[#FFEEE0] dark:bg-[#2A1B08] border-2 border-dashed border-[#FF9900]'
+                    : 'glass-toolbar'
+                }`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!busy) setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={handleDrop}
+              >
+                {/* Top Row: Upload + Counts + Settings + Clear */}
+                <div className="px-4 sm:px-5 pt-3.5 sm:pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="spring-press h-9 px-4 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F8FAFC] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] text-[13px] font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 shadow-xs disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[#151C24] dark:text-[#F1F5F9]" aria-hidden="true" />
+                      <span>{t('Upload files', 'رفع ملفات')}</span>
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[13px] text-[#44474B] dark:text-[#B8C1CE]">
                       <span>
                         Concession:{' '}
-                        <strong className="text-[#0F1111] tabular-nums">{concCount}</strong>
+                        <strong className="font-mono font-semibold text-[#151C24] dark:text-[#F1F5F9] tabular-nums">
+                          {concCount}
+                        </strong>
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
                         Outbound:{' '}
-                        <strong className="text-[#0F1111] tabular-nums">{outCount}</strong>
+                        <strong className="font-mono font-semibold text-[#151C24] dark:text-[#F1F5F9] tabular-nums">
+                          {outCount}
+                        </strong>
                       </span>
                     </div>
-                  )}
-                </div>
-
-                {/* Right Utility: Settings + Clear */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setSettingsOpen(true)}
-                    className="h-8 px-2.5 rounded-md hover:bg-[#F3F5F7] text-[#565959] hover:text-[#0F1111] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                  >
-                    <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{t('Settings', 'الإعدادات')}</span>
-                  </button>
-
-                  {hasAnyData && (
-                    <div className="relative" ref={clearRef}>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setClearMenuOpen((v) => !v)}
-                        aria-expanded={clearMenuOpen}
-                        className="h-8 px-2.5 rounded-md hover:bg-[#FFF3F0] text-[#565959] hover:text-[#B12704] text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors disabled:opacity-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{t('Clear', 'مسح')}</span>
-                        <ChevronDown className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                      {clearMenuOpen && (
-                        <div className="absolute end-0 mt-1.5 w-44 bg-white border border-[#D7DDE2] rounded-lg shadow-lg py-1 z-30 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setClearMenuOpen(false);
-                              setPendingClear('output');
-                            }}
-                            className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
-                          >
-                            {t('Clear results', 'مسح النتائج')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setClearMenuOpen(false);
-                              setPendingClear('raw');
-                            }}
-                            className="w-full px-3 py-2 text-start hover:bg-[#F3F5F7] text-[#0F1111]"
-                          >
-                            {t('Clear files', 'مسح الملفات')}
-                          </button>
-                          <div className="my-1 border-t border-[#EAEDED]" />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setClearMenuOpen(false);
-                              setPendingClear('all');
-                            }}
-                            className="w-full px-3 py-2 text-start hover:bg-[#FFF5F5] text-[#B12704] font-medium"
-                          >
-                            {t('Clear all', 'مسح الكل')}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Progress Bar (only while busy) */}
-              {progress && (
-                <div className="px-4 pb-3 space-y-1">
-                  <div className="flex items-center justify-between text-[11px] text-[#565959]">
-                    <span>{progress.message}</span>
-                    <span className="tabular-nums">{progress.percent}%</span>
                   </div>
-                  <div className="h-1.5 w-full bg-[#EAEDED] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#FF9900] transition-all duration-200"
-                      style={{ width: `${progress.percent}%` }}
-                    />
-                  </div>
-                </div>
-              )}
 
-              {/* Detected File Types (Phase 2) */}
-              {fileDetections.length > 0 && (
-                <div className="px-4 py-2 bg-[#F7F9FB] border-t border-[#EAEDED] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="font-medium text-[#565959]">
-                      {t('Detected:', 'النوع المكتشف:')}
-                    </span>
-                    {fileDetections.map((fd, idx) => (
-                      <span
-                        key={`${fd.name}-${idx}`}
-                        className={`inline-flex items-center gap-1.5 ${
-                          fd.kind === 'rejected'
-                            ? 'text-[#B12704]'
-                            : fd.kind === 'concession'
-                              ? 'text-[#067D62]'
-                              : 'text-[#232F3E]'
-                        }`}
-                      >
-                        <span className="truncate max-w-[180px]" title={fd.name} dir="ltr">
-                          {fd.name}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-white border-[#D7DDE2]">
-                          {fd.kind === 'concession'
-                            ? 'Concession'
-                            : fd.kind === 'outbound'
-                              ? 'Outbound'
-                              : t('Rejected', 'مرفوض')}
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setFileDetections([])}
-                    aria-label={t('Dismiss detected files', 'اخفي القائمة')}
-                    className="p-0.5 text-[#565959] hover:text-[#0F1111]"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {/* Warnings / Unknown Reasons (only when present) */}
-              {(warnings.length > 0 || unknownReasons.length > 0 || (branchState.config.newReasons?.length ?? 0) > 0) && (
-                <div className="px-4 py-2 bg-[#FFF8EB] border-t border-[#F0D194] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7A4F01]">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    {warnings.map((w, i) => (
-                      <span key={i}>{w}</span>
-                    ))}
-                    {(branchState.config.newReasons?.length ?? 0) > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setSettingsOpen(true)}
-                        className="underline font-medium hover:text-[#0F1111]"
-                      >
-                        {t(
-                          `${branchState.config.newReasons!.length} new reason(s) added disabled — review in Settings`,
-                          `${branchState.config.newReasons!.length} سبب جديد اتضافوا متعطلين — راجعهم في الإعدادات`,
-                        )}
-                      </button>
-                    )}
-                    {unknownReasons.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setSettingsOpen(true)}
-                        className="underline font-medium hover:text-[#0F1111]"
-                      >
-                        {t(
-                          `${unknownReasons.length} new reason(s) found — review in Settings`,
-                          `لقينا ${unknownReasons.length} سبب جديد — راجعهم في الإعدادات`,
-                        )}
-                      </button>
-                    )}
-                  </div>
-                  {warnings.length > 0 && (
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setWarnings([])}
-                      aria-label={t('Dismiss warnings', 'اقفل التحذيرات')}
-                      className="p-0.5 hover:opacity-75"
+                      onClick={() => setSettingsOpen(true)}
+                      className="spring-press h-9 px-3.5 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F8FAFC] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
+                    >
+                      <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t('Settings', 'الإعدادات')}</span>
+                    </button>
+
+                    {hasAnyData && (
+                      <div className="relative" ref={clearRef}>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setClearMenuOpen((v) => !v)}
+                          aria-expanded={clearMenuOpen}
+                          className="spring-press h-9 px-3.5 rounded-full bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#FFDAD6]/60 dark:hover:bg-[#5C1414]/60 hover:border-[#BA1A1A]/40 text-[#151C24] dark:text-[#F1F5F9] hover:text-[#BA1A1A] dark:hover:text-[#FECACA] text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t('Clear', 'مسح')}</span>
+                          <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                        {clearMenuOpen && (
+                          <div className="animate-surface-enter absolute end-0 mt-2 w-48 bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] rounded-2xl shadow-xl py-1.5 z-40 text-[13px]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setClearMenuOpen(false);
+                                setPendingClear('output');
+                              }}
+                              className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9]"
+                            >
+                              {t('Clear results', 'مسح النتائج')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setClearMenuOpen(false);
+                                setPendingClear('raw');
+                              }}
+                              className="w-full px-4 py-2 text-start hover:bg-[#F3F5F8] dark:hover:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9]"
+                            >
+                              {t('Clear files', 'مسح الملفات')}
+                            </button>
+                            <div className="my-1 border-t border-[#E2E6EC] dark:border-[#263140]" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setClearMenuOpen(false);
+                                setPendingClear('all');
+                              }}
+                              className="w-full px-4 py-2 text-start hover:bg-[#FFDAD6] dark:hover:bg-[#5C1414] text-[#BA1A1A] dark:text-[#FECACA] font-semibold"
+                            >
+                              {t('Clear all', 'مسح الكل')}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Progress Bar (only while busy) */}
+                {progress && (
+                  <div className="px-4 sm:px-5 pb-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-[#44474B] dark:text-[#B8C1CE]">
+                      <span>{progress.message}</span>
+                      <span className="tabular-nums font-mono">{progress.percent}%</span>
+                    </div>
+                    <div className="h-2 w-full bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#FF9900] rounded-full transition-all duration-200"
+                        style={{ width: `${progress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Detected File Types */}
+                {fileDetections.length > 0 && (
+                  <div className="px-4 sm:px-5 py-2.5 border-t border-black/8 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-[#44474B] dark:text-[#B8C1CE]">
+                        {t('Detected:', 'النوع المكتشف:')}
+                      </span>
+                      {fileDetections.map((fd, idx) => (
+                        <span
+                          key={`${fd.name}-${idx}`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-medium ${
+                            fd.kind === 'rejected'
+                              ? 'bg-[#FFDAD6] dark:bg-[#5C1414] border-[#BA1A1A]/25 text-[#BA1A1A] dark:text-[#FECACA]'
+                              : fd.kind === 'concession'
+                                ? 'bg-[#E6F4EA] dark:bg-[#0F3D29] border-[#146C2E]/25 text-[#146C2E] dark:text-[#A7F3D0]'
+                                : 'bg-white dark:bg-[#1A222C] border-[#C5C6CB] dark:border-[#364152] text-[#151C24] dark:text-[#F1F5F9]'
+                          }`}
+                        >
+                          <span className="truncate max-w-[180px]" title={fd.name} dir="ltr">
+                            {fd.name}
+                          </span>
+                          <span className="font-semibold">
+                            {fd.kind === 'concession'
+                              ? '· Concession'
+                              : fd.kind === 'outbound'
+                                ? '· Outbound'
+                                : `· ${t('Rejected', 'مرفوض')}`}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFileDetections([])}
+                      aria-label={t('Dismiss detected files', 'اخفي القائمة')}
+                      className="spring-press p-1 rounded-full text-[#44474B] dark:text-[#B8C1CE] hover:bg-black/5 dark:hover:bg-white/10"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
 
-              {/* Days & Run Row */}
-              <div className="px-4 py-3 bg-[#F9FAFB] border-t border-[#EAEDED] rounded-b-lg flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                  <span className="text-xs font-medium text-[#565959] me-1">
-                    {t('Days:', 'الأيام:')}
-                  </span>
+                {/* Warnings / Unknown Reasons */}
+                {(warnings.length > 0 ||
+                  unknownReasons.length > 0 ||
+                  (branchState.config.newReasons?.length ?? 0) > 0) && (
+                  <div className="mx-4 sm:mx-5 mb-2.5 px-4 py-2.5 rounded-2xl bg-[#FFEEE0] dark:bg-[#4A2800] border border-[#F5B567] dark:border-[#B45309] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7A3E00] dark:text-[#FDE68A]">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-medium">
+                      {warnings.map((w, i) => (
+                        <span key={i}>{w}</span>
+                      ))}
+                      {(branchState.config.newReasons?.length ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSettingsOpen(true)}
+                          className="underline font-semibold hover:opacity-80"
+                        >
+                          {t(
+                            `${branchState.config.newReasons!.length} new reason(s) added disabled — review in Settings`,
+                            `${branchState.config.newReasons!.length} سبب جديد اتضافوا متعطلين — راجعهم في الإعدادات`,
+                          )}
+                        </button>
+                      )}
+                      {unknownReasons.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSettingsOpen(true)}
+                          className="underline font-semibold hover:opacity-80"
+                        >
+                          {t(
+                            `${unknownReasons.length} new reason(s) found — review in Settings`,
+                            `لقينا ${unknownReasons.length} سبب جديد — راجعهم في الإعدادات`,
+                          )}
+                        </button>
+                      )}
+                    </div>
+                    {warnings.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setWarnings([])}
+                        aria-label={t('Dismiss warnings', 'اقفل التحذيرات')}
+                        className="p-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Bottom Row: Days Chips + Run Pill */}
+                <div className="px-4 sm:px-5 pb-3.5 sm:pb-4 pt-2 border-t border-black/8 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                    <span className="text-[13px] font-medium text-[#44474B] dark:text-[#B8C1CE] me-0.5">
+                      {t('Days:', 'الأيام:')}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdateConfig({
+                          ...branchState.config,
+                          selectedDaysMode: 'ALL',
+                          selectedDays: [],
+                        })
+                      }
+                      className={`spring-press h-8 px-3.5 text-xs font-semibold rounded-full border whitespace-nowrap ${
+                        branchState.config.selectedDaysMode === 'ALL'
+                          ? 'bg-[#131A22] dark:bg-[#F1F5F9] text-white dark:text-[#131A22] border-[#131A22] dark:border-[#F1F5F9]'
+                          : 'bg-white dark:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9] border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F8FAFC] dark:hover:bg-[#242F3D]'
+                      }`}
+                    >
+                      {t('ALL', 'الكل')}
+                    </button>
+
+                    {availableDays.map((day) => {
+                      const active =
+                        branchState.config.selectedDaysMode === 'CUSTOM' &&
+                        branchState.config.selectedDays.includes(day.iso);
+                      return (
+                        <button
+                          key={day.iso}
+                          type="button"
+                          onClick={() => toggleDay(day.iso)}
+                          title={`${day.display} (${day.count})`}
+                          className={`spring-press h-8 px-3.5 text-xs rounded-full border whitespace-nowrap tabular-nums font-medium ${
+                            active
+                              ? 'bg-[#FFEEE0] dark:bg-[#4A2800] text-[#7A3E00] dark:text-[#FFEDD5] border-[#FF9900] font-semibold shadow-xs'
+                              : 'bg-white dark:bg-[#1A222C] text-[#151C24] dark:text-[#F1F5F9] border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F8FAFC] dark:hover:bg-[#242F3D]'
+                          }`}
+                          dir="ltr"
+                        >
+                          {day.display.slice(0, 6)}
+                        </button>
+                      );
+                    })}
+
+                    {availableDays.length === 0 && (
+                      <span className="text-xs text-[#44474B] dark:text-[#B8C1CE]">
+                        {t('Upload a Concession file to pick days', 'ارفع ملف Concession لاختيار الأيام')}
+                      </span>
+                    )}
+                  </div>
 
                   <button
                     type="button"
-                    onClick={() =>
-                      handleUpdateConfig({
-                        ...branchState.config,
-                        selectedDaysMode: 'ALL',
-                        selectedDays: [],
-                      })
-                    }
-                    className={`h-7 px-2.5 text-xs rounded-md border transition-colors whitespace-nowrap ${
-                      branchState.config.selectedDaysMode === 'ALL'
-                        ? 'bg-[#232F3E] text-white border-[#232F3E] font-medium'
-                        : 'bg-white text-[#0F1111] border-[#D7DDE2] hover:bg-[#F3F5F7]'
-                    }`}
+                    disabled={busy || concCount === 0}
+                    onClick={() => void handleRunRecon()}
+                    title={t('Run reconciliation (Ctrl+Enter)', 'تشغيل المطابقة (Ctrl+Enter)')}
+                    className="spring-press w-full sm:w-auto h-10 sm:h-9 px-6 rounded-full bg-[#FF9900] hover:bg-[#E47911] text-[#131A22] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm disabled:opacity-50"
                   >
-                    {t('ALL', 'الكل')}
+                    <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                    <span>{t('Run', 'تشغيل')}</span>
                   </button>
-
-                  {availableDays.map((day) => {
-                    const active =
-                      branchState.config.selectedDaysMode === 'CUSTOM' &&
-                      branchState.config.selectedDays.includes(day.iso);
-                    return (
-                      <button
-                        key={day.iso}
-                        type="button"
-                        onClick={() => toggleDay(day.iso)}
-                        title={`${day.display} (${day.count})`}
-                        className={`h-7 px-2.5 text-xs rounded-md border transition-colors whitespace-nowrap tabular-nums ${
-                          active
-                            ? 'bg-[#FFF4E0] text-[#0F1111] border-[#FF9900] font-semibold'
-                            : 'bg-white text-[#0F1111] border-[#D7DDE2] hover:bg-[#F3F5F7]'
-                        }`}
-                        dir="ltr"
-                      >
-                        {day.display.slice(0, 6)}
-                      </button>
-                    );
-                  })}
-
-                  {availableDays.length === 0 && (
-                    <span className="text-xs text-[#7B8289]">
-                      {t('Upload a Concession file to pick days', 'ارفع ملف Concession لاختيار الأيام')}
-                    </span>
-                  )}
                 </div>
-
-                <button
-                  type="button"
-                  disabled={busy || concCount === 0}
-                  onClick={() => void handleRunRecon()}
-                  title={t('Run reconciliation (Ctrl+Enter)', 'تشغيل المطابقة (Ctrl+Enter)')}
-                  className="h-9 px-5 rounded-md bg-[#FF9900] hover:bg-[#E47911] text-[#0F1111] text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                  <span>{t('Run', 'تشغيل')}</span>
-                </button>
-              </div>
-            </section>
+              </section>
+            )}
 
             {/* Results */}
             <ResultsStep
@@ -1485,7 +1754,7 @@ export function App() {
       </main>
 
       {/* Subtle Footer (outside tables/exporters — never included in copied or exported data) */}
-      <footer className="py-3 text-center text-[11px] text-[#7B8289] select-none">
+      <footer className="py-4 text-center text-xs text-[#44474B] dark:text-[#B8C1CE] select-none">
         Powered by Ahmed Al-Basel
       </footer>
 
