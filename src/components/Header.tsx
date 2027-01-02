@@ -8,10 +8,13 @@ import {
   Plus,
   ShieldCheck,
   Sun,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { normalizeBranchCode } from '../constants';
 import { useI18n } from '../i18n';
+import { useSound } from '../sound';
 import { useTheme } from '../theme';
 
 export type AppView = 'workspace' | 'stats' | 'access';
@@ -39,12 +42,15 @@ export function Header({
 }: HeaderProps) {
   const { lang, toggleLang, t } = useI18n();
   const { theme, toggleTheme } = useTheme();
+  const { muted, volume, toggleMuted, setVolume, play } = useSound();
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
+  const [soundMenuOpen, setSoundMenuOpen] = useState(false);
   const [newBranch, setNewBranch] = useState('');
   const [branchError, setBranchError] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const [glowVisible, setGlowVisible] = useState(false);
   const branchRef = useRef<HTMLDivElement>(null);
+  const soundRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -61,9 +67,15 @@ export function Header({
       if (branchRef.current && !branchRef.current.contains(e.target as Node)) {
         setBranchMenuOpen(false);
       }
+      if (soundRef.current && !soundRef.current.contains(e.target as Node)) {
+        setSoundMenuOpen(false);
+      }
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setBranchMenuOpen(false);
+      if (e.key === 'Escape') {
+        setBranchMenuOpen(false);
+        setSoundMenuOpen(false);
+      }
     }
     document.addEventListener('mousedown', onClickOutside);
     window.addEventListener('keydown', onKey);
@@ -326,6 +338,79 @@ export function Header({
             </div>
 
             <div className="flex items-center gap-2">
+              <div className="relative" ref={soundRef}>
+                <button
+                  type="button"
+                  onClick={() => setSoundMenuOpen((v) => !v)}
+                  aria-expanded={soundMenuOpen}
+                  aria-label={
+                    muted
+                      ? t('Sound settings (muted)', 'إعدادات الصوت (مكتوم)')
+                      : t('Sound settings', 'إعدادات الصوت')
+                  }
+                  title={muted ? t('Sound muted', 'الصوت مكتوم') : t('Sound volume', 'مستوى الصوت')}
+                  className={`${navPillBase} ${navPillIdle} ${
+                    scrolled ? 'h-8 w-8' : 'h-9 w-9'
+                  } justify-center p-0`}
+                >
+                  {muted || volume === 0 ? (
+                    <VolumeX className="w-3.5 h-3.5 text-white/70" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5 text-[#FF9900]" aria-hidden="true" />
+                  )}
+                </button>
+
+                {soundMenuOpen && (
+                  <div className="animate-surface-enter glass-menu absolute end-0 mt-2.5 w-60 rounded-2xl p-3.5 text-[#151C24] dark:text-[#F1F5F9] z-50 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#151C24] dark:text-[#F1F5F9]">
+                        {t('Sound effects', 'المؤثرات الصوتية')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={toggleMuted}
+                        className={`spring-press h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 ${
+                          muted
+                            ? 'bg-[#FFDAD6] dark:bg-[#5C1414] text-[#BA1A1A] dark:text-[#FECACA]'
+                            : 'bg-[#E6F4EA] dark:bg-[#0F3D29] text-[#146C2E] dark:text-[#A7F3D0]'
+                        }`}
+                      >
+                        {muted ? (
+                          <>
+                            <VolumeX className="w-3 h-3" aria-hidden="true" />
+                            <span>{t('Muted', 'مكتوم')}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3 h-3" aria-hidden="true" />
+                            <span>{t('On', 'شغّال')}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <label className="block space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] text-[#44474B] dark:text-[#B8C1CE] tabular-nums">
+                        <span>{t('Volume', 'مستوى الصوت')}</span>
+                        <span className="font-semibold text-[#151C24] dark:text-[#F1F5F9]">
+                          {muted ? '0%' : `${Math.round(volume * 100)}%`}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={muted ? 0 : Math.round(volume * 100)}
+                        onChange={(e) => setVolume(Number(e.target.value) / 100)}
+                        onPointerUp={() => play('copy')}
+                        className="w-full accent-[#FF9900] cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={toggleTheme}

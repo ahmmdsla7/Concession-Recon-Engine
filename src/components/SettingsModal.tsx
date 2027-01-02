@@ -1,10 +1,9 @@
-import { Download, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
+import { Download, Plus, RotateCcw, Search, Star, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_REASONS,
-  CORE_REASON_SET,
-  DEFAULT_ENABLED_REASONS,
   normalizeReason,
+  resolveCoreReasons,
 } from '../constants';
 import { useI18n } from '../i18n';
 import { downloadSnapshotJson } from '../lib/exporter';
@@ -63,19 +62,44 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const hiddenNormSet = useMemo(
+    () => new Set((config.hiddenReasons ?? []).map(normalizeReason)),
+    [config.hiddenReasons],
+  );
+
+  const visibleBuiltInReasons = useMemo(
+    () => ALL_REASONS.filter((r) => !hiddenNormSet.has(normalizeReason(r))),
+    [hiddenNormSet],
+  );
+
   const knownList = useMemo(
-    () => [...ALL_REASONS, ...config.customReasons],
-    [config.customReasons],
+    () => [...visibleBuiltInReasons, ...config.customReasons],
+    [visibleBuiltInReasons, config.customReasons],
   );
 
   const unknownReasons = useMemo(
-    () => detectUnknownReasons(rawConcession.rows, knownList),
-    [rawConcession.rows, knownList],
+    () => detectUnknownReasons(rawConcession.rows, [...ALL_REASONS, ...config.customReasons]),
+    [rawConcession.rows, config.customReasons],
   );
 
   const enabledNormSet = useMemo(
     () => new Set(config.enabledReasons.map(normalizeReason)),
     [config.enabledReasons],
+  );
+
+  const coreList = useMemo(
+    () => resolveCoreReasons(config.coreReasons),
+    [config.coreReasons],
+  );
+
+  const coreNormSet = useMemo(
+    () => new Set(coreList.map(normalizeReason)),
+    [coreList],
+  );
+
+  const visibleCoreReasons = useMemo(
+    () => knownList.filter((r) => coreNormSet.has(normalizeReason(r))),
+    [knownList, coreNormSet],
   );
 
   const newReasonNormSet = useMemo(
@@ -85,10 +109,9 @@ export function SettingsModal({
 
   const filteredReasons = useMemo(() => {
     const q = reasonQuery.trim().toLowerCase();
-    const combined = [...ALL_REASONS, ...config.customReasons];
-    if (!q) return combined;
-    return combined.filter((r) => r.toLowerCase().includes(q));
-  }, [config.customReasons, reasonQuery]);
+    if (!q) return knownList;
+    return knownList.filter((r) => r.toLowerCase().includes(q));
+  }, [knownList, reasonQuery]);
 
   if (!open) return null;
 
@@ -106,8 +129,10 @@ export function SettingsModal({
     const trimmed = raw.trim();
     if (!trimmed) return;
     const norm = normalizeReason(trimmed);
-    const alreadyKnown = knownList.some((r) => normalizeReason(r) === norm);
-    const nextCustom = alreadyKnown ? config.customReasons : [...config.customReasons, trimmed];
+    const isBuiltIn = ALL_REASONS.some((r) => normalizeReason(r) === norm);
+    const nextHidden = (config.hiddenReasons ?? []).filter((r) => normalizeReason(r) !== norm);
+    const alreadyCustom = config.customReasons.some((r) => normalizeReason(r) === norm);
+    const nextCustom = isBuiltIn || alreadyCustom ? config.customReasons : [...config.customReasons, trimmed];
     const nextEnabled =
       enableImmediately && !enabledNormSet.has(norm)
         ? [...config.enabledReasons, trimmed]
@@ -116,20 +141,43 @@ export function SettingsModal({
     onUpdateConfig({
       ...config,
       customReasons: nextCustom,
+      hiddenReasons: nextHidden,
       enabledReasons: nextEnabled,
       newReasons: nextNew,
     });
     setNewReason('');
   }
 
-  function removeCustomReason(reason: string) {
+  function toggleCoreReason(reason: string) {
     const norm = normalizeReason(reason);
+    const isCurrentlyCore = coreNormSet.has(norm);
+    const nextCore = isCurrentlyCore
+      ? coreList.filter((r) => normalizeReason(r) !== norm)
+      : [...coreList, reason];
+    onUpdateConfig({
+      ...config,
+      coreReasons: nextCore,
+    });
+  }
+
+  function removeReason(reason: string) {
+    const norm = normalizeReason(reason);
+    const isBuiltIn = ALL_REASONS.some((r) => normalizeReason(r) === norm);
+    const nextHidden = isBuiltIn
+      ? Array.from(new Set([...(config.hiddenReasons ?? []), reason]))
+      : (config.hiddenReasons ?? []);
     onUpdateConfig({
       ...config,
       customReasons: config.customReasons.filter((r) => normalizeReason(r) !== norm),
+      hiddenReasons: nextHidden,
       enabledReasons: config.enabledReasons.filter((r) => normalizeReason(r) !== norm),
+      coreReasons: coreList.filter((r) => normalizeReason(r) !== norm),
       newReasons: (config.newReasons ?? []).filter((r) => normalizeReason(r) !== norm),
     });
+  }
+
+  function restoreHiddenReasons() {
+    onUpdateConfig({ ...config, hiddenReasons: [] });
   }
 
   async function handleSnapFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -288,11 +336,11 @@ export function SettingsModal({
                 <button
                   type="button"
                   onClick={() =>
-                    onUpdateConfig({ ...config, enabledReasons: [...DEFAULT_ENABLED_REASONS] })
+                    onUpdateConfig({ ...config, enabledReasons: [...visibleCoreReasons] })
                   }
                   className="spring-press h-9 px-3.5 text-xs font-semibold bg-white dark:bg-[#1A222C] border border-[#C5C6CB] dark:border-[#364152] hover:bg-[#F3F5F8] dark:hover:bg-[#242F3D] text-[#151C24] dark:text-[#F1F5F9] rounded-full whitespace-nowrap"
                 >
-                  {t('Core (14)', 'الأساسية (14)')}
+                  {t(`Core (${visibleCoreReasons.length})`, `الأساسية (${visibleCoreReasons.length})`)}
                 </button>
                 <button
                   type="button"
@@ -301,22 +349,43 @@ export function SettingsModal({
                 >
                   {t('All', 'الكل')}
                 </button>
+                {(config.hiddenReasons?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={restoreHiddenReasons}
+                    className="spring-press h-9 px-3.5 text-xs font-semibold bg-[#FFEEE0] dark:bg-[#4A2800] border border-[#F5B567] dark:border-[#B45309] text-[#7A3E00] dark:text-[#FDE68A] rounded-full whitespace-nowrap inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>
+                      {t(
+                        `Restore (${config.hiddenReasons!.length})`,
+                        `استرجاع (${config.hiddenReasons!.length})`,
+                      )}
+                    </span>
+                  </button>
+                )}
               </div>
+
+              <p className="text-[11px] text-[#44474B] dark:text-[#B8C1CE]">
+                {t(
+                  'Tap the star to mark a reason as Core, or the trash icon to delete it from this branch.',
+                  'دوس على النجمة لتحديد السبب كـ Core (أساسي)، أو سلة المهملات لحذفه من الفرع.',
+                )}
+              </p>
 
               {/* Reason checkboxes — SOLID card inside glass modal */}
               <div className="rounded-2xl bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] divide-y divide-[#E2E6EC] dark:divide-[#263140] max-h-64 overflow-y-auto">
                 {filteredReasons.map((reason) => {
                   const norm = normalizeReason(reason);
                   const checked = enabledNormSet.has(norm);
-                  const isCore = CORE_REASON_SET.has(norm);
-                  const isCustom = !ALL_REASONS.includes(reason);
+                  const isCore = coreNormSet.has(norm);
                   const isNew = newReasonNormSet.has(norm);
                   return (
-                    <label
+                    <div
                       key={reason}
-                      className="flex items-center justify-between gap-2.5 px-4 py-2.5 text-xs sm:text-[13px] hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C] cursor-pointer transition-colors"
+                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs sm:text-[13px] hover:bg-[#F8FAFC] dark:hover:bg-[#1A222C] transition-colors"
                     >
-                      <span className="flex items-center gap-3 min-w-0">
+                      <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -326,36 +395,54 @@ export function SettingsModal({
                         <span
                           className="truncate text-[#151C24] dark:text-[#F1F5F9] font-medium"
                           dir="ltr"
+                          title={reason}
                         >
                           {reason}
                         </span>
-                      </span>
-                      <span className="flex items-center gap-1.5 shrink-0">
+                      </label>
+                      <span className="flex items-center gap-1 shrink-0">
                         {isNew && (
                           <span className="px-2 py-0.5 text-[11px] font-semibold bg-[#FFEEE0] dark:bg-[#4A2800] border border-[#F5B567]/70 dark:border-[#B45309] text-[#7A3E00] dark:text-[#FDE68A] rounded-full">
                             {t('New', 'جديد')}
                           </span>
                         )}
-                        {isCore && (
-                          <span className="px-2 py-0.5 text-[11px] font-medium bg-[#E8ECF2] dark:bg-[#1A222C] text-[#44474B] dark:text-[#B8C1CE] rounded-full">
-                            {t('Core', 'أساسي')}
-                          </span>
-                        )}
-                        {isCustom && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              removeCustomReason(reason);
-                            }}
-                            aria-label={t('Remove custom reason', 'امسح السبب المضاف')}
-                            className="p-1 rounded-full text-[#44474B] dark:text-[#B8C1CE] hover:text-[#BA1A1A] dark:hover:text-[#FECACA] hover:bg-[#FFDAD6]/60 dark:hover:bg-[#5C1414]/60"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => toggleCoreReason(reason)}
+                          aria-pressed={isCore}
+                          aria-label={
+                            isCore
+                              ? t(`Remove ${reason} from Core`, `إزالة ${reason} من الأساسي`)
+                              : t(`Mark ${reason} as Core`, `تحديد ${reason} كأساسي`)
+                          }
+                          title={
+                            isCore
+                              ? t('Core reason (click to remove)', 'سبب أساسي (دوس للإزالة)')
+                              : t('Mark as Core reason', 'حدد كسبب أساسي (Core)')
+                          }
+                          className={`spring-press h-7 px-2 rounded-full inline-flex items-center gap-1 text-[11px] font-semibold transition-colors ${
+                            isCore
+                              ? 'bg-[#FFEEE0] dark:bg-[#4A2800] text-[#9A4E00] dark:text-[#FFBD59] border border-[#F5B567]/70 dark:border-[#B45309]'
+                              : 'text-[#8D95A0] hover:text-[#151C24] dark:hover:text-[#F1F5F9] hover:bg-black/5 dark:hover:bg-white/10 border border-transparent'
+                          }`}
+                        >
+                          <Star
+                            className={`w-3.5 h-3.5 ${isCore ? 'fill-current' : ''}`}
+                            aria-hidden="true"
+                          />
+                          {isCore && <span className="hidden sm:inline">{t('Core', 'أساسي')}</span>}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeReason(reason)}
+                          aria-label={t(`Delete ${reason}`, `حذف ${reason}`)}
+                          title={t('Delete reason', 'حذف السبب')}
+                          className="spring-press p-1.5 rounded-full text-[#44474B] dark:text-[#B8C1CE] hover:text-[#BA1A1A] dark:hover:text-[#FECACA] hover:bg-[#FFDAD6]/60 dark:hover:bg-[#5C1414]/60"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
                       </span>
-                    </label>
+                    </div>
                   );
                 })}
                 {filteredReasons.length === 0 && (

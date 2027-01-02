@@ -19,6 +19,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { READY_BUILDER_HEADERS, READY_VALIDATION_HEADERS } from '../constants';
 import { useI18n } from '../i18n';
+import { useSound } from '../sound';
 import {
   claimCopyWithTransaction,
   makeCopyRowKey,
@@ -149,6 +150,7 @@ export function ResultsStep({
   onNotifyCopy,
 }: ResultsStepProps) {
   const { t } = useI18n();
+  const { play: playSound } = useSound();
   const [activeTab, setActiveTab] = useState<OutputTab>('builder');
   const [query, setQuery] = useState('');
   const [pickerFilter, setPickerFilter] = useState('ALL');
@@ -355,9 +357,11 @@ export function ResultsStep({
       if (warningParts.length > 0) {
         const fullWarning = warningParts.join(' · ');
         setCopyConflictWarning(fullWarning);
+        playSound('duplicate');
         onNotifyCopy(fullWarning, 'error');
       } else {
         setCopyConflictWarning(null);
+        playSound('copy');
         const offlineNote = txRes.offlineMode
           ? t(' (local only — teammates not checked)', ' (على جهازك بس — مراجعناش زمايلك)')
           : '';
@@ -381,6 +385,7 @@ export function ResultsStep({
       copyActor,
       canUseCloudCopy,
       onNotifyCopy,
+      playSound,
       t,
     ],
   );
@@ -413,6 +418,7 @@ export function ResultsStep({
       setCopyModalDuplicates(Array.from(dupMap.values()));
       setCopyModalNewKeys(newKeys);
       setCopyModalOpen(true);
+      playSound('duplicate');
       return;
     }
 
@@ -426,6 +432,7 @@ export function ResultsStep({
     filteredBuilder,
     copyLog,
     executeCopyRows,
+    playSound,
   ]);
 
   const handleUndoCopy = useCallback(async () => {
@@ -445,6 +452,7 @@ export function ResultsStep({
         onNotifyCopy(msg, 'error');
       } else {
         setCopyConflictWarning(null);
+        playSound('undo');
         onNotifyCopy(
           t(
             `Undid last copy (${res.restored} restored${res.skipped > 0 ? `, ${res.skipped} kept` : ''}).`,
@@ -462,7 +470,7 @@ export function ResultsStep({
     } finally {
       setUndoBusy(false);
     }
-  }, [lastUndoBatch, undoBusy, canUseCloudCopy, onNotifyCopy, t]);
+  }, [lastUndoBatch, undoBusy, canUseCloudCopy, onNotifyCopy, playSound, t]);
 
   // Shortcut: Ctrl/Cmd + Shift + C copies active table when results exist
   useEffect(() => {

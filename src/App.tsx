@@ -31,6 +31,7 @@ import {
   normalizeReason,
 } from './constants';
 import { useI18n } from './i18n';
+import { useSound } from './sound';
 import {
   canUserAccessBranch,
   createSignedOutAccess,
@@ -106,6 +107,7 @@ interface ToastState {
 
 export function App() {
   const { t } = useI18n();
+  const { play: playSound } = useSound();
   const [hydrating, setHydrating] = useState(true);
   const [branches, setBranches] = useState<string[]>([DEFAULT_BRANCH]);
   const [branchState, setBranchState] = useState<BranchState>(() =>
@@ -590,7 +592,9 @@ export function App() {
                 ? nextConfig
                 : await loadBranchConfig(targetBranch);
             const knownNorms = new Set(
-              [...ALL_REASONS, ...baseCfg.customReasons].map(normalizeReason),
+              [...ALL_REASONS, ...baseCfg.customReasons, ...(baseCfg.hiddenReasons ?? [])].map(
+                normalizeReason,
+              ),
             );
             const reasonMap = new Map<string, string>();
             for (const row of rows) {
@@ -756,6 +760,7 @@ export function App() {
           }));
           setMissingOnly(false);
           const { totalUniqueOrders, matchedOutbound, missingOutbound } = output.summary;
+          playSound('run');
           showToast(
             'success',
             t(
@@ -797,8 +802,10 @@ export function App() {
             );
           }
           if (parts.length > 0) {
+            playSound(res.rejectedFiles.length > 0 ? 'rejected' : 'upload');
             showToast('success', t(`Imported (${parts.join(' · ')})`, `اترفع بنجاح (${parts.join(' · ')})`));
           } else if (res.rejectedFiles.length > 0) {
+            playSound('rejected');
             showToast(
               'error',
               t(
@@ -806,9 +813,12 @@ export function App() {
                 `مفيش ملفات سليمة اترفعت (${res.rejectedFiles.length} اترفضوا).`,
               ),
             );
+          } else if (rejectedNames.length > 0) {
+            playSound('rejected');
           }
         }
       } catch (err) {
+        playSound('rejected');
         showToast(
           'error',
           err instanceof Error
@@ -820,7 +830,7 @@ export function App() {
         setProgress(null);
       }
     },
-    [branchState, branches, firebaseUser, userAccess, runCloudSync, showToast, t],
+    [branchState, branches, firebaseUser, userAccess, runCloudSync, playSound, showToast, t],
   );
 
   const handleLoadSample = useCallback(() => {
@@ -876,6 +886,7 @@ export function App() {
       setBranchState((prev) => ({ ...prev, output }));
       setMissingOnly(false);
       const { totalUniqueOrders, matchedOutbound, missingOutbound } = output.summary;
+      playSound('run');
       showToast(
         'success',
         t(
@@ -884,6 +895,7 @@ export function App() {
         ),
       );
     } catch (err) {
+      playSound('rejected');
       showToast(
         'error',
         err instanceof Error ? err.message : t('Reconciliation failed.', 'فشلت المطابقة.'),
@@ -892,7 +904,7 @@ export function App() {
       setBusy(false);
       setProgress(null);
     }
-  }, [branchState, busy, showToast, t]);
+  }, [branchState, busy, playSound, showToast, t]);
 
   // Shortcut: Ctrl/Cmd + Enter runs reconciliation when files are loaded
   useEffect(() => {
@@ -917,6 +929,7 @@ export function App() {
       if (action === 'output') {
         await clearBranchOutput(branch);
         setBranchState((prev) => ({ ...prev, output: null }));
+        playSound('clear');
         showToast('success', t(`Cleared results for ${branch}.`, `تم مسح نتائج ${branch}.`));
       } else if (action === 'raw') {
         await clearBranchRaw(branch);
@@ -926,6 +939,7 @@ export function App() {
           rawOutbound: createEmptyRawOutbound(),
         }));
         setWarnings([]);
+        playSound('clear');
         showToast('success', t(`Cleared uploaded files for ${branch}.`, `تم مسح ملفات ${branch}.`));
       } else {
         await clearBranchAll(branch);
@@ -937,18 +951,20 @@ export function App() {
         }));
         setWarnings([]);
         setMissingOnly(false);
+        playSound('clear');
         showToast('success', t(`Cleared all data for ${branch}.`, `تم مسح كل بيانات ${branch}.`));
       }
     } catch {
       showToast('error', t('Failed to clear data.', 'تعذر المسح.'));
     }
-  }, [branchState.branch, pendingClear, showToast, t]);
+  }, [branchState.branch, pendingClear, playSound, showToast, t]);
 
   const handleConfirmResetDefaults = useCallback(() => {
     setConfirmResetOpen(false);
     handleUpdateConfig(createDefaultConfig());
+    playSound('undo');
     showToast('success', t('Settings reset to defaults.', 'تمت إعادة الإعدادات للافتراضي.'));
-  }, [handleUpdateConfig, showToast, t]);
+  }, [handleUpdateConfig, playSound, showToast, t]);
 
   const handleConfirmClearStats = useCallback(async () => {
     setConfirmClearStatsOpen(false);
@@ -959,11 +975,12 @@ export function App() {
         await clearCloudBranchStats(firebaseUser.uid, branch);
       }
       setBranchState((prev) => ({ ...prev, statsStore: empty }));
+      playSound('clear');
       showToast('success', t(`Cleared stats for ${branch}.`, `تم مسح إحصائيات ${branch}.`));
     } catch {
       showToast('error', t('Failed to clear stats.', 'تعذر مسح الإحصائيات.'));
     }
-  }, [branchState.branch, firebaseUser, userAccess, showToast, t]);
+  }, [branchState.branch, firebaseUser, userAccess, playSound, showToast, t]);
 
   const handleMigrateLegacyCloud = useCallback(async () => {
     if (!firebaseUser || !userAccess.isAdmin || migratingLegacy) return;
@@ -1035,6 +1052,7 @@ export function App() {
         const buffer = await file.arrayBuffer();
         const parsed = parseStatsHistoryFile(buffer, file.name, branchState.branch);
         if (parsed.rows.length === 0) {
+          playSound('rejected');
           showToast(
             'error',
             t('No valid rows found in file.', 'لا توجد صفوف صالحة في الملف.'),
@@ -1056,6 +1074,7 @@ export function App() {
         }
         const invalidNote =
           parsed.skippedInvalidDate > 0 ? ` · ${parsed.skippedInvalidDate} bad date` : '';
+        playSound('upload');
         showToast(
           'success',
           t(
@@ -1064,6 +1083,7 @@ export function App() {
           ),
         );
       } catch (err) {
+        playSound('rejected');
         showToast(
           'error',
           err instanceof Error
@@ -1072,7 +1092,7 @@ export function App() {
         );
       }
     },
-    [branchState.branch, branchState.statsStore, firebaseUser, userAccess, runCloudSync, showToast, t],
+    [branchState.branch, branchState.statsStore, firebaseUser, userAccess, runCloudSync, playSound, showToast, t],
   );
 
   const handleUndoBatch = useCallback(
@@ -1086,6 +1106,7 @@ export function App() {
       if (firebaseUser && firebaseUser.emailVerified && canUserAccessBranch(userAccess, branchState.branch)) {
         void runCloudSync(branchState.branch, store, { silent: true });
       }
+      playSound('undo');
       showToast(
         'success',
         t(
@@ -1094,7 +1115,7 @@ export function App() {
         ),
       );
     },
-    [branchState.branch, branchState.statsStore, firebaseUser, userAccess, runCloudSync, showToast, t],
+    [branchState.branch, branchState.statsStore, firebaseUser, userAccess, runCloudSync, playSound, showToast, t],
   );
 
   const handleMergeDeviceUploadsToCloud = useCallback(async () => {
@@ -1348,6 +1369,7 @@ export function App() {
             branch={branchState.branch}
             statsStore={displayedStatsStore}
             latestOutput={branchState.output}
+            coreReasons={branchState.config.coreReasons}
             cloudUser={cloudUserInfo}
             accessStatus={userAccess.status}
             canAccessBranch={canAccessActiveBranch}
@@ -1997,12 +2019,35 @@ export function App() {
 
       <ConfirmModal
         open={confirmClearStatsOpen}
-        title={t('Clear branch stats', 'مسح إحصائيات الفرع')}
+        title={t(`Clear ALL stats for ${branchState.branch}?`, `مسح كل إحصائيات فرع ${branchState.branch}؟`)}
         description={t(
-          `Clears the deduplicated statistics history for ${branchState.branch}. Your uploaded files and latest results remain intact.`,
-          `سيتم مسح سجل الإحصائيات للفرع ${branchState.branch}. ستبقى ملفاتك الحالية وآخر النتائج محفوظة.`,
+          `This permanently deletes accumulated statistics for ${branchState.branch} and cannot be undone. Your raw uploaded files and latest results will remain intact.`,
+          `هيتم مسح سجل الإحصائيات المتجمع لفرع ${branchState.branch} نهائياً ومش هتقدر ترجعه. ملفاتك الحالية وآخر النتائج هتفضل محفوظة.`,
         )}
-        confirmLabel={t('Clear stats', 'مسح الإحصائيات')}
+        extraDetails={
+          <div className="p-3 rounded-2xl bg-[#FFDAD6]/65 dark:bg-[#5C1414]/70 border border-[#BA1A1A]/30 dark:border-[#FECACA]/25 text-xs font-medium text-[#7F1111] dark:text-[#FECACA] space-y-1">
+            <div>
+              {t(
+                `${branchState.statsStore.entries.length.toLocaleString()} saved line(s) will be deleted from this browser.`,
+                `سيتم حذف ${branchState.statsStore.entries.length.toLocaleString()} سطر محفوظ من هذا الجهاز.`,
+              )}
+            </div>
+            {firebaseUser && firebaseUser.emailVerified && canAccessActiveBranch && (
+              <div>
+                {t(
+                  'Warning: Shared cloud stats for this branch will ALSO be wiped for all members!',
+                  'تحذير خطير: سيتم مسح إحصائيات السحابة المشتركة لهذا الفرع لكل الأعضاء أيضاً!',
+                )}
+              </div>
+            )}
+          </div>
+        }
+        confirmTextMatch={branchState.branch}
+        confirmTextLabel={t(
+          `To prevent accidental loss, type ${branchState.branch} to unlock Delete:`,
+          `لتفادي المسح بالغلط، اكتب كود الفرع ${branchState.branch} لتفعيل زر المسح:`,
+        )}
+        confirmLabel={t('Delete stats permanently', 'مسح الإحصائيات نهائياً')}
         destructive
         onConfirm={() => void handleConfirmClearStats()}
         onCancel={() => setConfirmClearStatsOpen(false)}

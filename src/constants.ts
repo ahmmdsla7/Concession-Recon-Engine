@@ -89,6 +89,14 @@ export const DEFAULT_ENABLED_REASONS: readonly string[] = [
 
 export const CORE_REASON_SET = new Set(DEFAULT_ENABLED_REASONS.map(normalizeReason));
 
+export function resolveCoreReasons(coreReasons?: readonly string[]): string[] {
+  return Array.isArray(coreReasons) ? [...coreReasons] : [...DEFAULT_ENABLED_REASONS];
+}
+
+export function resolveCoreReasonSet(coreReasons?: readonly string[]): Set<string> {
+  return new Set(resolveCoreReasons(coreReasons).map(normalizeReason));
+}
+
 export const READY_VALIDATION_HEADERS = [
   'Date',
   'Order ID',
@@ -150,6 +158,8 @@ export function createDefaultConfig(): BranchConfig {
     daysPickerLimit: CONFIG_DEFAULTS.DAYS_PICKER_LIMIT,
     enabledReasons: [...DEFAULT_ENABLED_REASONS],
     customReasons: [],
+    coreReasons: [...DEFAULT_ENABLED_REASONS],
+    hiddenReasons: [],
     newReasons: [],
     selectedDaysMode: 'ALL',
     selectedDays: [],

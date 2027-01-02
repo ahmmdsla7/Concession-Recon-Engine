@@ -12,6 +12,10 @@ export interface BranchConfig {
   enabledReasons: string[];
   /** Optional custom reasons added by the operator (or auto-detected) beyond the 33 built-in items. */
   customReasons: string[];
+  /** Custom Core reasons list defined by the operator; defaults to DEFAULT_ENABLED_REASONS when omitted. */
+  coreReasons?: string[];
+  /** Built-in reasons removed/hidden by the operator for this branch. */
+  hiddenReasons?: string[];
   /** Auto-detected reasons not yet reviewed/acknowledged by the operator (displayed with "New" badge). */
   newReasons?: string[];
   /** 'ALL' or explicit array of selected ISO dates (YYYY-MM-DD). */

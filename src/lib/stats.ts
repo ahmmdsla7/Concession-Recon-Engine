@@ -504,10 +504,11 @@ export function computeBranchStats(
   latestOutput?: ReconOutput | null,
   monthKey?: string | null,
   reasonScope: StatsReasonScope = 'all',
+  coreReasonSet: Set<string> = CORE_REASON_SET,
 ): BranchStatsSummary {
   const reasonFiltered =
     reasonScope === 'core'
-      ? entries.filter((e) => CORE_REASON_SET.has(normalizeReason(e.concessionReason)))
+      ? entries.filter((e) => coreReasonSet.has(normalizeReason(e.concessionReason)))
       : entries;
 
   const allDates = reasonFiltered

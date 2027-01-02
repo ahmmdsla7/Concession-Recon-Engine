@@ -1,5 +1,5 @@
 import { AlertTriangle, X } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 
 interface ConfirmModalProps {
@@ -8,6 +8,11 @@ interface ConfirmModalProps {
   description: string;
   confirmLabel: string;
   destructive?: boolean;
+  /** Optional extra warning block shown above the confirmation input (e.g., stats row count & warning). */
+  extraDetails?: ReactNode;
+  /** When set, the user must type this exact string (case-insensitive trimmed) to unlock the confirm button. */
+  confirmTextMatch?: string;
+  confirmTextLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -18,13 +23,21 @@ export function ConfirmModal({
   description,
   confirmLabel,
   destructive = false,
+  extraDetails,
+  confirmTextMatch,
+  confirmTextLabel,
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
   const { t } = useI18n();
+  const [typedConfirm, setTypedConfirm] = useState('');
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setTypedConfirm('');
+      return;
+    }
+    setTypedConfirm('');
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') onCancel();
     }
@@ -33,6 +46,11 @@ export function ConfirmModal({
   }, [open, onCancel]);
 
   if (!open) return null;
+
+  const needsMatch = Boolean(confirmTextMatch && confirmTextMatch.trim().length > 0);
+  const matchReady =
+    !needsMatch ||
+    typedConfirm.trim().toLowerCase() === confirmTextMatch!.trim().toLowerCase();
 
   return (
     <div
@@ -73,8 +91,35 @@ export function ConfirmModal({
           </button>
         </div>
 
-        <div className="px-5 sm:px-6 pb-5 pt-1 text-[13px] sm:text-sm text-[#44474B] dark:text-[#B8C1CE] leading-relaxed">
-          {description}
+        <div className="px-5 sm:px-6 pb-5 pt-1 space-y-3 text-[13px] sm:text-sm text-[#44474B] dark:text-[#B8C1CE] leading-relaxed">
+          <p>{description}</p>
+          {extraDetails}
+          {needsMatch && (
+            <label className="block space-y-1.5 pt-1">
+              <span className="text-xs font-semibold text-[#151C24] dark:text-[#F1F5F9] block">
+                {confirmTextLabel ||
+                  t(
+                    `Type "${confirmTextMatch}" to confirm:`,
+                    `اكتب "${confirmTextMatch}" للتأكيد:`,
+                  )}
+              </span>
+              <input
+                type="text"
+                autoFocus
+                value={typedConfirm}
+                onChange={(e) => setTypedConfirm(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && matchReady) {
+                    e.preventDefault();
+                    onConfirm();
+                  }
+                }}
+                placeholder={confirmTextMatch}
+                className="w-full h-9 px-3.5 text-sm font-mono uppercase bg-white dark:bg-[#131A22] border border-[#C5C6CB] dark:border-[#364152] rounded-full text-[#151C24] dark:text-[#F1F5F9] placeholder:text-[#44474B]/50 dark:placeholder:text-[#B8C1CE]/40 focus:outline-none focus:border-[#BA1A1A] dark:focus:border-[#FECACA]"
+                dir="ltr"
+              />
+            </label>
+          )}
         </div>
 
         <div className="px-5 sm:px-6 py-4 bg-white/60 dark:bg-[#131A22]/60 border-t border-black/8 dark:border-white/10 flex flex-wrap items-center justify-end gap-2">
@@ -87,8 +132,12 @@ export function ConfirmModal({
           </button>
           <button
             type="button"
-            onClick={onConfirm}
-            className={`spring-press h-9 px-5 text-[13px] font-semibold rounded-full shadow-sm ${
+            disabled={!matchReady}
+            onClick={() => {
+              if (!matchReady) return;
+              onConfirm();
+            }}
+            className={`spring-press h-9 px-5 text-[13px] font-semibold rounded-full shadow-sm disabled:opacity-40 disabled:cursor-not-allowed ${
               destructive
                 ? 'bg-[#BA1A1A] hover:bg-[#931414] text-white'
                 : 'bg-[#FF9900] hover:bg-[#E47911] text-[#131A22]'

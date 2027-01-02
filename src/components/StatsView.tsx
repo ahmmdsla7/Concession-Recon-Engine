@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { resolveCoreReasons, resolveCoreReasonSet } from '../constants';
 import { useI18n } from '../i18n';
 import type { AccessStatus } from '../lib/access';
 import { formatDisplayDate } from '../lib/dateUtils';
@@ -50,6 +51,7 @@ interface StatsViewProps {
   branch: string;
   statsStore: BranchStatsStore;
   latestOutput: ReconOutput | null;
+  coreReasons?: string[];
   cloudUser: CloudAuthInfo | null;
   accessStatus: AccessStatus;
   canAccessBranch: boolean;
@@ -74,6 +76,7 @@ export function StatsView({
   branch,
   statsStore,
   latestOutput,
+  coreReasons,
   cloudUser,
   accessStatus,
   canAccessBranch,
@@ -152,6 +155,9 @@ export function StatsView({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const activeCoreList = useMemo(() => resolveCoreReasons(coreReasons), [coreReasons]);
+  const activeCoreSet = useMemo(() => resolveCoreReasonSet(coreReasons), [coreReasons]);
+
   const summary = useMemo(
     () =>
       computeBranchStats(
@@ -160,8 +166,17 @@ export function StatsView({
         latestOutput,
         selectedMonth || null,
         hasAnyRealReasonsInStore ? reasonScope : 'all',
+        activeCoreSet,
       ),
-    [statsStore.entries, range, latestOutput, selectedMonth, reasonScope, hasAnyRealReasonsInStore],
+    [
+      statsStore.entries,
+      range,
+      latestOutput,
+      selectedMonth,
+      reasonScope,
+      hasAnyRealReasonsInStore,
+      activeCoreSet,
+    ],
   );
 
   const drilldownRows = useMemo((): StatsLedgerEntry[] => {
@@ -453,7 +468,7 @@ export function StatsView({
                       : 'text-[#44474B] dark:text-[#B8C1CE] hover:text-[#151C24] dark:hover:text-white font-medium'
                   }`}
                 >
-                  {t('Core 14', 'الأساسية 14')}
+                  {t(`Core ${activeCoreList.length}`, `الأساسية ${activeCoreList.length}`)}
                 </button>
               </div>
             )}

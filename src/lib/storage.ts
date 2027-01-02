@@ -141,6 +141,10 @@ export async function loadBranchState(branchCode: string): Promise<BranchState> 
         : Array.isArray(config.customReasons)
           ? config.customReasons
           : [],
+      coreReasons: Array.isArray(config.coreReasons)
+        ? config.coreReasons
+        : defaults.coreReasons,
+      hiddenReasons: Array.isArray(config.hiddenReasons) ? config.hiddenReasons : [],
       newReasons: Array.isArray(config.newReasons) ? config.newReasons : [],
       selectedDays: Array.isArray(config.selectedDays) ? config.selectedDays : [],
       copyWithHeaders: needsCopyHeaderMigration ? false : Boolean(config.copyWithHeaders),
@@ -208,6 +212,10 @@ export async function loadBranchConfig(branchCode: string): Promise<BranchConfig
       : Array.isArray(config.customReasons)
         ? config.customReasons
         : [],
+    coreReasons: Array.isArray(config.coreReasons)
+      ? config.coreReasons
+      : defaults.coreReasons,
+    hiddenReasons: Array.isArray(config.hiddenReasons) ? config.hiddenReasons : [],
     newReasons: Array.isArray(config.newReasons) ? config.newReasons : [],
     selectedDays: Array.isArray(config.selectedDays) ? config.selectedDays : [],
     copyWithHeaders: needsCopyHeaderMigration ? false : Boolean(config.copyWithHeaders),
