@@ -160,18 +160,29 @@ export async function loadBranchState(branchCode: string): Promise<BranchState> 
   let resolvedStats = savedStats ?? createEmptyBranchStats();
   let statsDirty = false;
 
-  if (!savedStats && resolvedRawConcession.rows.length > 0) {
+  const realRawRows = resolvedRawConcession.rows.filter(
+    (r) => !/_sample\.xlsx$/i.test(r.sourceFile ?? ''),
+  );
+  if (!savedStats && realRawRows.length > 0) {
     resolvedStats = mergeIntoStatsLedger(
       createEmptyBranchStats(),
-      resolvedRawConcession.rows,
+      realRawRows,
       branch,
     ).store;
     statsDirty = true;
   } else if (savedStats && savedStats.entries.length > 0) {
-    const consolidated = consolidateStatsDuplicates(savedStats, branch);
-    if (consolidated.store !== savedStats) {
-      resolvedStats = consolidated.store;
+    const realEntries = savedStats.entries.filter((entry) => !entry.isSample);
+    const hadSamples = realEntries.length !== savedStats.entries.length;
+    if (hadSamples && realEntries.length === 0 && !(savedStats.uploadLogs?.length)) {
+      resolvedStats = createEmptyBranchStats();
       statsDirty = true;
+    } else {
+      const baseStore = hadSamples ? { ...savedStats, entries: realEntries } : savedStats;
+      const consolidated = consolidateStatsDuplicates(baseStore, branch);
+      if (hadSamples || consolidated.store !== baseStore) {
+        resolvedStats = consolidated.store;
+        statsDirty = true;
+      }
     }
   }
 
@@ -293,8 +304,16 @@ export async function loadBranchStats(branchCode: string): Promise<BranchStatsSt
   const db = await getDB();
   const saved = await db.get('branchStats', branch);
   if (!saved) return createEmptyBranchStats();
-  const consolidated = consolidateStatsDuplicates(saved, branch);
-  if (consolidated.store !== saved) {
+  const realEntries = saved.entries.filter((entry) => !entry.isSample);
+  const hadSamples = realEntries.length !== saved.entries.length;
+  if (hadSamples && realEntries.length === 0 && !(saved.uploadLogs?.length)) {
+    const empty = createEmptyBranchStats();
+    await db.put('branchStats', empty, branch);
+    return empty;
+  }
+  const baseStore = hadSamples ? { ...saved, entries: realEntries } : saved;
+  const consolidated = consolidateStatsDuplicates(baseStore, branch);
+  if (hadSamples || consolidated.store !== baseStore) {
     await db.put('branchStats', consolidated.store, branch);
   }
   return consolidated.store;
