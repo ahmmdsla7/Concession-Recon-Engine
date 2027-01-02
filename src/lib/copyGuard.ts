@@ -356,10 +356,10 @@ export async function preloadCopyLog(
 }
 
 /**
- * Realtime subscription to unexpired copyLog records for (branch, listType).
- * - Paginates full initial unexpired set so there is no silent 1000-doc cap.
- * - Subscribes with onSnapshot to receive live updates/deletes from teammates.
- * - Cleans up expired docs in the background.
+ * Realtime subscription to all unexpired copyLog records for (branch, listType).
+ * - Uses a single unbounded onSnapshot listener as the sole source of truth so
+ *   records are never pushed out of a fixed window and falsely removed.
+ * - Cleans up expired docs once in the background after the first snapshot.
  */
 export function subscribeToCopyLog(
   branch: string,
@@ -377,117 +377,44 @@ export function subscribeToCopyLog(
   }
 
   let cancelled = false;
-  let initialPagedLoaded = false;
-  let liveSnapshotLoaded = false;
-  const baseRecords = new Map<string, CopyGuardRecord>(localMap);
-  const liveDocRecords = new Map<string, CopyGuardRecord>();
-  const deletedKeys = new Set<string>();
+  let cleanupStarted = false;
   const cutoffMs = nowMs - COPY_EXPIRY_MS;
   const colPath = `branches/${branchCode}/copyLog`;
 
-  const emitMerged = (offlineMode = false, error?: string) => {
-    if (cancelled) return;
-    const tNow = Date.now();
-    const out = new Map<string, CopyGuardRecord>();
-    for (const [k, v] of baseRecords.entries()) {
-      if (deletedKeys.has(k) || isRecordExpired(v.copiedAtMs, tNow)) continue;
-      out.set(k, v);
-    }
-    for (const [k, v] of liveDocRecords.entries()) {
-      if (isRecordExpired(v.copiedAtMs, tNow)) continue;
-      const cur = out.get(k);
-      if (!cur || v.copiedAtMs >= cur.copiedAtMs) {
-        out.set(k, v);
-      }
-    }
-    const stillLoading = !offlineMode && (!initialPagedLoaded || !liveSnapshotLoaded);
-    onUpdate({ records: out, offlineMode, loading: stillLoading, error });
-  };
-
   onUpdate({ records: localMap, offlineMode: false, loading: true });
 
-  // 1. Paginated full load of all unexpired records (no silent cap)
-  void (async () => {
-    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
-    try {
-      while (!cancelled) {
-        const q: Query<DocumentData> = lastDoc
-          ? query(
-              collection(db, colPath),
-              where('branchCode', '==', branchCode),
-              where('listType', '==', listType),
-              where('copiedAtMs', '>', cutoffMs),
-              orderBy('copiedAtMs', 'desc'),
-              startAfter(lastDoc),
-              limit(PAGE_SIZE),
-            )
-          : query(
-              collection(db, colPath),
-              where('branchCode', '==', branchCode),
-              where('listType', '==', listType),
-              where('copiedAtMs', '>', cutoffMs),
-              orderBy('copiedAtMs', 'desc'),
-              limit(PAGE_SIZE),
-            );
-        const snap: QuerySnapshot<DocumentData> = await getDocs(q);
-        if (cancelled) return;
-        snap.forEach((docSnap) => {
-          const rec = mapDocToRecord(docSnap.data(), listType);
-          if (!rec || isRecordExpired(rec.copiedAtMs)) return;
-          const prev = baseRecords.get(rec.key);
-          if (!prev || rec.copiedAtMs >= prev.copiedAtMs) {
-            baseRecords.set(rec.key, rec);
-          }
-        });
-        if (snap.size < PAGE_SIZE) break;
-        lastDoc = snap.docs[snap.docs.length - 1];
-      }
-      initialPagedLoaded = true;
-      emitMerged(false);
-      // Background expired doc cleanup
-      void cleanupExpiredCopyLogs(branchCode, listType, true);
-    } catch (err) {
-      if (cancelled) return;
-      initialPagedLoaded = true;
-      const msg = err instanceof Error ? err.message : String(err);
-      emitMerged(true, msg);
-    }
-  })();
-
-  // 2. Realtime onSnapshot listener on unexpired records for immediate teammate updates
   const liveQuery = query(
     collection(db, colPath),
     where('branchCode', '==', branchCode),
     where('listType', '==', listType),
     where('copiedAtMs', '>', cutoffMs),
     orderBy('copiedAtMs', 'desc'),
-    limit(PAGE_SIZE),
   );
 
   const unsub = onSnapshot(
     liveQuery,
     (snapshot) => {
       if (cancelled) return;
-      liveSnapshotLoaded = true;
-      snapshot.docChanges().forEach((change) => {
-        const rec = mapDocToRecord(change.doc.data(), listType);
-        if (!rec) return;
-        if (change.type === 'removed') {
-          liveDocRecords.delete(rec.key);
-          baseRecords.delete(rec.key);
-          deletedKeys.add(rec.key);
-        } else {
-          deletedKeys.delete(rec.key);
-          liveDocRecords.set(rec.key, rec);
+      const tNow = Date.now();
+      const out = new Map<string, CopyGuardRecord>();
+      snapshot.forEach((docSnap) => {
+        const rec = mapDocToRecord(docSnap.data(), listType);
+        if (!rec || isRecordExpired(rec.copiedAtMs, tNow)) return;
+        const cur = out.get(rec.key);
+        if (!cur || rec.copiedAtMs >= cur.copiedAtMs) {
+          out.set(rec.key, rec);
         }
       });
-      emitMerged(false);
+      onUpdate({ records: out, offlineMode: false, loading: false });
+      if (!cleanupStarted) {
+        cleanupStarted = true;
+        void cleanupExpiredCopyLogs(branchCode, listType, true);
+      }
     },
     (err) => {
       if (cancelled) return;
-      liveSnapshotLoaded = true;
       const msg = err instanceof Error ? err.message : String(err);
-      emitMerged(true, msg);
+      onUpdate({ records: localMap, offlineMode: true, loading: false, error: msg });
     },
   );
 
