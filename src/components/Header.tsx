@@ -55,7 +55,8 @@ export function Header({
 
   useEffect(() => {
     function onScroll() {
-      setScrolled(window.scrollY > 24);
+      const y = window.scrollY;
+      setScrolled((prev) => (prev ? y > 12 : y > 40));
     }
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -126,7 +127,7 @@ export function Header({
     'bg-[#FF9900] border-[#FFBD59] text-[#131A22] font-semibold shadow-sm hover:bg-[#FFA726]';
 
   return (
-    <header className="sticky top-0 z-30 w-full px-3 sm:px-6 pt-3 pb-1 pointer-events-none">
+    <header className="sticky top-0 z-30 w-full md:h-[78px] shrink-0 px-3 sm:px-6 pt-3 pb-1 pointer-events-none">
       <div
         ref={navRef}
         onPointerMove={handlePointerMove}

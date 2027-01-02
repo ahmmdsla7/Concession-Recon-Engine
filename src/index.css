@@ -80,6 +80,7 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     color-scheme: light;
+    scrollbar-gutter: stable;
   }
 
   html.dark {
@@ -98,7 +99,7 @@
     color: var(--ink);
     font-size: 14px;
     line-height: 1.5;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   html[lang="ar"] body {
