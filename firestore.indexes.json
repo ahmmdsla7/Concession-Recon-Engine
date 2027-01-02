@@ -1,0 +1,23 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "copyLog",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "branchCode", "order": "ASCENDING" },
+        { "fieldPath": "listType", "order": "ASCENDING" },
+        { "fieldPath": "copiedAtMs", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "copyLog",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "branchCode", "order": "ASCENDING" },
+        { "fieldPath": "listType", "order": "ASCENDING" },
+        { "fieldPath": "copiedAtMs", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

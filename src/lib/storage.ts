@@ -185,6 +185,42 @@ export async function loadBranchState(branchCode: string): Promise<BranchState> 
   };
 }
 
+export async function loadBranchConfig(branchCode: string): Promise<BranchConfig> {
+  const branch = normalizeBranchCode(branchCode);
+  const db = await getDB();
+  const config = await db.get('branchConfig', branch);
+  const defaults = createDefaultConfig();
+  if (!config) return defaults;
+  const needsReasonMigration = config.reasonsSchemaVersion !== REASONS_SCHEMA_VERSION;
+  const needsCopyHeaderMigration =
+    config.copyHeadersDefaultVersion !== COPY_HEADERS_DEFAULT_VERSION;
+  const needsDedupMigration = config.dedupMode !== 'order-asin';
+  const resolved: BranchConfig = {
+    ...defaults,
+    ...config,
+    enabledReasons: needsReasonMigration
+      ? [...defaults.enabledReasons]
+      : Array.isArray(config.enabledReasons)
+        ? config.enabledReasons
+        : defaults.enabledReasons,
+    customReasons: needsReasonMigration
+      ? []
+      : Array.isArray(config.customReasons)
+        ? config.customReasons
+        : [],
+    newReasons: Array.isArray(config.newReasons) ? config.newReasons : [],
+    selectedDays: Array.isArray(config.selectedDays) ? config.selectedDays : [],
+    copyWithHeaders: needsCopyHeaderMigration ? false : Boolean(config.copyWithHeaders),
+    dedupMode: 'order-asin',
+    reasonsSchemaVersion: REASONS_SCHEMA_VERSION,
+    copyHeadersDefaultVersion: COPY_HEADERS_DEFAULT_VERSION,
+  };
+  if (needsReasonMigration || needsCopyHeaderMigration || needsDedupMigration) {
+    await db.put('branchConfig', resolved, branch);
+  }
+  return resolved;
+}
+
 export async function saveBranchConfig(branchCode: string, config: BranchConfig): Promise<void> {
   const db = await getDB();
   await db.put('branchConfig', config, normalizeBranchCode(branchCode));

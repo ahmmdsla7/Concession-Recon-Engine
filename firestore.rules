@@ -379,7 +379,10 @@ service cloud.firestore {
         allow delete: if isValidBranchCode(branchId)
           && isValidId(docId)
           && canAccessBranch(branchId)
-          && existing().copiedByUid == request.auth.uid
+          && (
+            existing().copiedByUid == request.auth.uid
+            || existing().copiedAtMs <= request.time.toMillis() - 604800000
+          )
           && exists(/databases/$(database)/documents/branches/$(branchId));
       }
     }

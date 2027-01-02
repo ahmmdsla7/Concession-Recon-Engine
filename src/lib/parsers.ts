@@ -80,20 +80,26 @@ const OUTBOUND_ASIN_ALIASES = ['asin'];
 const OUTBOUND_REF_TYPE_ALIASES = ['referenceidtype', 'reference_id_type', 'referencetype'];
 const OUTBOUND_REF_VAL_ALIASES = ['referenceidvalue', 'reference_id_value', 'order_id', 'orderid'];
 
-function inspectConcessionSheet(sheetName: string, matrix: unknown[][]): {
+function normalizeMarkerText(value: unknown): string {
+  return normalizeContentText(value).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function inspectConcessionSheet(sheetName: string, matrix: unknown[][], fileName = ''): {
   matched: boolean;
   headerIdx: number;
   missing: string[];
   hasMarker: boolean;
 } {
-  let hasMarker = normalizeContentText(sheetName).includes(CONCESSION_MARKER);
+  let hasMarker =
+    normalizeMarkerText(sheetName).includes(CONCESSION_MARKER) ||
+    normalizeMarkerText(fileName).includes(CONCESSION_MARKER);
   const markerScanLimit = Math.min(matrix.length, 15);
   if (!hasMarker) {
     for (let r = 0; r < markerScanLimit; r++) {
       const row = matrix[r];
       if (!row) continue;
       for (let c = 0; c < row.length; c++) {
-        if (normalizeContentText(row[c]).includes(CONCESSION_MARKER)) {
+        if (normalizeMarkerText(row[c]).includes(CONCESSION_MARKER)) {
           hasMarker = true;
           break;
         }
@@ -192,11 +198,10 @@ function inspectOutboundSheet(matrix: unknown[][]): {
 
   let hasOutboundPickValue = false;
   if (bestProcCol !== -1 && bestHeaderIdx !== -1) {
-    const valueScanLimit = Math.min(matrix.length, bestHeaderIdx + 1000);
-    for (let r = bestHeaderIdx + 1; r < valueScanLimit; r++) {
+    for (let r = bestHeaderIdx + 1; r < matrix.length; r++) {
       const row = matrix[r];
       if (!row || isRowBlank(row)) continue;
-      const procText = normalizeContentText(row[bestProcCol]).replace(/[_-]+/g, ' ');
+      const procText = normalizeMarkerText(row[bestProcCol]);
       if (procText.includes(OUTBOUND_PICK_MARKER)) {
         hasOutboundPickValue = true;
         break;
@@ -274,7 +279,7 @@ export function classifyFilePayload(file: FilePayload): FileDetectionEntry {
     });
     if (matrix.length === 0) continue;
 
-    const cCheck = inspectConcessionSheet(sheetName, matrix);
+    const cCheck = inspectConcessionSheet(sheetName, matrix, file.name);
     const oCheck = inspectOutboundSheet(matrix);
 
     if (cCheck.matched) matchedConc = true;

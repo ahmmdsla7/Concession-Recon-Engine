@@ -54,6 +54,7 @@ import {
   clearBranchRaw,
   clearBranchStats,
   loadAppMeta,
+  loadBranchConfig,
   loadBranchState,
   loadBranchStats,
   saveAppMeta,
@@ -492,8 +493,48 @@ export function App() {
           }
 
           // Phase 3: Route every Concession row to the stats store of its own branch (never mix)
+          // and add any new reasons (disabled + marked "New") to the config of EVERY branch they appear in.
+          const appendNewReasonsToBranch = async (
+            targetBranch: string,
+            rows: { concessionReason?: string }[],
+          ): Promise<string[]> => {
+            const baseCfg =
+              targetBranch === branchState.branch
+                ? nextConfig
+                : await loadBranchConfig(targetBranch);
+            const knownNorms = new Set(
+              [...ALL_REASONS, ...baseCfg.customReasons].map(normalizeReason),
+            );
+            const reasonMap = new Map<string, string>();
+            for (const row of rows) {
+              const rawReason = String(row.concessionReason ?? '').trim();
+              if (!rawReason) continue;
+              const norm = normalizeReason(rawReason);
+              if (!norm || knownNorms.has(norm) || reasonMap.has(norm)) continue;
+              reasonMap.set(norm, rawReason);
+            }
+            if (reasonMap.size === 0) return [];
+            const added = Array.from(reasonMap.values());
+            const existingNewNorms = new Set((baseCfg.newReasons ?? []).map(normalizeReason));
+            const mergedNew = [
+              ...(baseCfg.newReasons ?? []),
+              ...added.filter((r) => !existingNewNorms.has(normalizeReason(r))),
+            ];
+            // Do NOT add to enabledReasons — new reasons start disabled and marked "New"!
+            const updatedCfg: BranchConfig = {
+              ...baseCfg,
+              customReasons: [...baseCfg.customReasons, ...added],
+              newReasons: mergedNew,
+            };
+            await saveBranchConfig(targetBranch, updatedCfg);
+            if (targetBranch === branchState.branch) {
+              nextConfig = updatedCfg;
+            }
+            return added;
+          };
+
+          const newReasonsGlobal = new Map<string, string>();
           const byBranchEntries = Object.entries(res.concessionStatsByBranch ?? {});
-          const allStatsRowsForReasons = byBranchEntries.flatMap(([, rows]) => rows);
           if (byBranchEntries.length > 0) {
             for (const [rawCode, rows] of byBranchEntries) {
               const targetBranch = normalizeBranchCode(rawCode);
@@ -514,6 +555,13 @@ export function App() {
                 statsAdded = merged.added;
                 statsDup = merged.skippedDup;
                 statsEnriched = merged.enriched;
+              }
+              if (!autoRun) {
+                const addedHere = await appendNewReasonsToBranch(targetBranch, rows);
+                for (const r of addedHere) {
+                  const norm = normalizeReason(r);
+                  if (!newReasonsGlobal.has(norm)) newReasonsGlobal.set(norm, r);
+                }
               }
               if (
                 !autoRun &&
@@ -540,6 +588,16 @@ export function App() {
             statsDup = merged.skippedDup;
             statsEnriched = merged.enriched;
             await saveBranchStats(branchState.branch, nextStats);
+            if (!autoRun) {
+              const addedHere = await appendNewReasonsToBranch(
+                branchState.branch,
+                res.concessionStatsRows,
+              );
+              for (const r of addedHere) {
+                const norm = normalizeReason(r);
+                if (!newReasonsGlobal.has(norm)) newReasonsGlobal.set(norm, r);
+              }
+            }
             if (
               !autoRun &&
               firebaseUser &&
@@ -550,36 +608,8 @@ export function App() {
             }
           }
 
-          // Phase 3: Auto-detect new reasons, persist as DISABLED, and mark "New"
-          if (!autoRun) {
-            const knownNorms = new Set(
-              [...ALL_REASONS, ...nextConfig.customReasons].map(normalizeReason),
-            );
-            const reasonMap = new Map<string, string>();
-            for (const row of allStatsRowsForReasons.length > 0
-              ? allStatsRowsForReasons
-              : res.concessionStatsRows) {
-              const rawReason = String(row.concessionReason ?? '').trim();
-              if (!rawReason) continue;
-              const norm = normalizeReason(rawReason);
-              if (!norm || knownNorms.has(norm) || reasonMap.has(norm)) continue;
-              reasonMap.set(norm, rawReason);
-            }
-            if (reasonMap.size > 0) {
-              newReasonsAdded = Array.from(reasonMap.values());
-              const existingNewNorms = new Set((nextConfig.newReasons ?? []).map(normalizeReason));
-              const mergedNew = [
-                ...(nextConfig.newReasons ?? []),
-                ...newReasonsAdded.filter((r) => !existingNewNorms.has(normalizeReason(r))),
-              ];
-              // Do NOT add to enabledReasons — new reasons start disabled!
-              nextConfig = {
-                ...nextConfig,
-                customReasons: [...nextConfig.customReasons, ...newReasonsAdded],
-                newReasons: mergedNew,
-              };
-              await saveBranchConfig(branchState.branch, nextConfig);
-            }
+          if (newReasonsGlobal.size > 0) {
+            newReasonsAdded = Array.from(newReasonsGlobal.values());
           }
         }
 

@@ -19,7 +19,7 @@ import { useI18n } from '../i18n';
 import {
   claimCopyWithTransaction,
   makeCopyRowKey,
-  preloadCopyLog,
+  subscribeToCopyLog,
   undoLastCopy,
   type CopyActor,
   type CopyUndoBatch,
@@ -156,6 +156,8 @@ export function ResultsStep({
   const [exportOpen, setExportOpen] = useState(false);
   const [copyLog, setCopyLog] = useState<Map<string, CopyGuardRecord>>(() => new Map());
   const [copyOffline, setCopyOffline] = useState(!canUseCloudCopy);
+  const [copyLogLoading, setCopyLogLoading] = useState(canUseCloudCopy);
+  const [copyLogError, setCopyLogError] = useState<string | null>(null);
   const [copyModalOpen, setCopyModalOpen] = useState(false);
   const [copyModalDuplicates, setCopyModalDuplicates] = useState<DuplicateItem[]>([]);
   const [copyModalNewKeys, setCopyModalNewKeys] = useState<Set<string>>(() => new Set());
@@ -164,19 +166,18 @@ export function ResultsStep({
   const [copyConflictWarning, setCopyConflictWarning] = useState<string | null>(null);
   const exportRef = useRef<HTMLDivElement>(null);
 
-  // Preload 7-day copy guard log before clicks so clipboard writes stay inside user gesture
+  // Realtime subscription to 7-day copy guard log so duplicate list is always up to date before clicks
   useEffect(() => {
-    let cancelled = false;
-    void preloadCopyLog(branch, activeTab, canUseCloudCopy).then((res) => {
-      if (!cancelled) {
-        setCopyLog(res.records);
-        setCopyOffline(res.offlineMode);
-      }
+    const unsub = subscribeToCopyLog(branch, activeTab, canUseCloudCopy, (state) => {
+      setCopyLog(state.records);
+      setCopyOffline(state.offlineMode);
+      setCopyLogLoading(state.loading);
+      setCopyLogError(state.error ?? null);
     });
     return () => {
-      cancelled = true;
+      unsub();
     };
-  }, [branch, activeTab, canUseCloudCopy, output]);
+  }, [branch, activeTab, canUseCloudCopy]);
 
   useEffect(() => {
     setPage(1);
@@ -323,23 +324,34 @@ export function ResultsStep({
       setCopyOffline(txRes.offlineMode);
       setLastUndoBatch(txRes.undoBatch);
 
+      const warningParts: string[] = [];
+      if (txRes.cloudWriteFailed) {
+        warningParts.push(
+          t(
+            'Copied locally, but failed to save to cloud — teammates may not see this copy.',
+            'اتنسخ محلي بس، بس فشل الحفظ على السحابة — زمايلك ممكن مايشوفوش النسخ ده.',
+          ),
+        );
+      }
       if (txRes.conflicts.length > 0) {
         const who = Array.from(
           new Set(txRes.conflicts.map((c) => c.copiedByName || c.copiedByEmail || 'teammate')),
         ).join(', ');
-        setCopyConflictWarning(
+        const affectedItems = txRes.conflicts
+          .map((c) => `${c.orderId} (${c.asin})`)
+          .join(', ');
+        warningParts.push(
           t(
-            `Heads up: ${txRes.conflicts.length} row(s) were just claimed by ${who} while copying.`,
-            `خلي بالك: في ${txRes.conflicts.length} صف اتنسخوا لسه حالا عن طريق ${who}.`,
+            `Heads up: ${txRes.conflicts.length} row(s) were just claimed by ${who}: ${affectedItems}`,
+            `خلي بالك: في ${txRes.conflicts.length} صف اتنسخوا لسه حالا عن طريق ${who}: ${affectedItems}`,
           ),
         );
-        onNotifyCopy(
-          t(
-            `Copied ${targetCount} rows (${txRes.conflicts.length} claimed meanwhile by ${who}).`,
-            `اتنسخ ${targetCount} صف (${txRes.conflicts.length} اتنسخوا في نفس الوقت عن طريق ${who}).`,
-          ),
-          'error',
-        );
+      }
+
+      if (warningParts.length > 0) {
+        const fullWarning = warningParts.join(' · ');
+        setCopyConflictWarning(fullWarning);
+        onNotifyCopy(fullWarning, 'error');
       } else {
         setCopyConflictWarning(null);
         const offlineNote = txRes.offlineMode
@@ -370,7 +382,7 @@ export function ResultsStep({
   );
 
   const handleCopy = useCallback(() => {
-    if (!output || activeCount === 0) return;
+    if (!output || activeCount === 0 || copyLogLoading) return;
     const activeRows = activeTab === 'validation' ? filteredValidation : filteredBuilder;
     const dupMap = new Map<string, DuplicateItem>();
     const newKeys = new Set<string>();
@@ -395,7 +407,16 @@ export function ResultsStep({
     }
 
     void executeCopyRows(null, newKeys);
-  }, [output, activeCount, activeTab, filteredValidation, filteredBuilder, copyLog, executeCopyRows]);
+  }, [
+    output,
+    activeCount,
+    copyLogLoading,
+    activeTab,
+    filteredValidation,
+    filteredBuilder,
+    copyLog,
+    executeCopyRows,
+  ]);
 
   const handleUndoCopy = useCallback(async () => {
     if (!lastUndoBatch || undoBusy) return;
@@ -405,15 +426,29 @@ export function ResultsStep({
       setCopyLog(res.records);
       setCopyOffline(res.offlineMode);
       setLastUndoBatch(null);
-      setCopyConflictWarning(null);
-      onNotifyCopy(
-        t(
-          `Undid last copy (${res.restored} restored${res.skipped > 0 ? `, ${res.skipped} kept` : ''}).`,
-          `اتراجعنا عن آخر نسخ (${res.restored} اتشال${res.skipped > 0 ? `، ${res.skipped} اتساب عشان غيرك نسخه بعدك` : ''}).`,
-        ),
-      );
+      if (res.cloudWriteFailed) {
+        const msg = t(
+          'Undid locally, but failed to update cloud — teammates may still see your previous copy.',
+          'اتراجعنا محلي بس، بس فشل تحديث التراجع على السحابة — زمايلك ممكن يفضلوا شايفين النسخة القديمة.',
+        );
+        setCopyConflictWarning(msg);
+        onNotifyCopy(msg, 'error');
+      } else {
+        setCopyConflictWarning(null);
+        onNotifyCopy(
+          t(
+            `Undid last copy (${res.restored} restored${res.skipped > 0 ? `, ${res.skipped} kept` : ''}).`,
+            `اتراجعنا عن آخر نسخ (${res.restored} اتشال${res.skipped > 0 ? `، ${res.skipped} اتساب عشان غيرك نسخه بعدك` : ''}).`,
+          ),
+        );
+      }
     } catch {
-      onNotifyCopy(t('Failed to undo last copy.', 'مقدرناش نتراجع عن آخر نسخ.'), 'error');
+      const msg = t(
+        'Failed to undo last copy on cloud — please try again.',
+        'مقدرناش نتراجع عن آخر نسخ على السحابة — جرّب تاني.',
+      );
+      setCopyConflictWarning(msg);
+      onNotifyCopy(msg, 'error');
     } finally {
       setUndoBusy(false);
     }
@@ -423,14 +458,14 @@ export function ResultsStep({
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
-        if (!output || activeCount === 0) return;
+        if (!output || activeCount === 0 || copyLogLoading) return;
         e.preventDefault();
         void handleCopy();
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleCopy, output, activeCount]);
+  }, [handleCopy, output, activeCount, copyLogLoading]);
 
   function toggleSort(key: SortKey) {
     setSort((prev) => {
@@ -682,12 +717,14 @@ export function ResultsStep({
 
           <button
             type="button"
-            disabled={activeCount === 0}
+            disabled={activeCount === 0 || copyLogLoading}
             onClick={handleCopy}
             title={
-              copyWithHeaders
-                ? t('Copy with headers (Ctrl+Shift+C)', 'نسخ بالعناوين (Ctrl+Shift+C)')
-                : t('Copy without headers (Ctrl+Shift+C)', 'نسخ من غير عناوين (Ctrl+Shift+C)')
+              copyLogLoading
+                ? t('Loading copy log...', 'بيحمّل سجل النسخ...')
+                : copyWithHeaders
+                  ? t('Copy with headers (Ctrl+Shift+C)', 'نسخ بالعناوين (Ctrl+Shift+C)')
+                  : t('Copy without headers (Ctrl+Shift+C)', 'نسخ من غير عناوين (Ctrl+Shift+C)')
             }
             className={`h-8 px-3.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 ${
               copiedCount !== null
@@ -703,7 +740,9 @@ export function ResultsStep({
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{t('Copy', 'نسخ')}</span>
+                <span>
+                  {copyLogLoading ? t('Loading...', 'بيحمّل...') : t('Copy', 'نسخ')}
+                </span>
               </>
             )}
           </button>
@@ -760,21 +799,26 @@ export function ResultsStep({
         </div>
       </div>
 
-      {/* Offline or Conflict Copy Guard Notice */}
-      {(copyOffline || copyConflictWarning) && (
+      {/* Offline, Error, or Conflict Copy Guard Notice */}
+      {(copyOffline || copyConflictWarning || copyLogError) && (
         <div
           className={`px-4 py-2 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${
-            copyConflictWarning
+            copyConflictWarning || copyLogError
               ? 'bg-[#FFF5F5] border-[#F5C2C7] text-[#B12704]'
               : 'bg-[#FFF8EB] border-[#F0D194] text-[#7A4F01]'
           }`}
         >
-          <span>
+          <span className="break-words">
             {copyConflictWarning ||
-              t(
-                'Copy guard is local (offline or signed out) — teammates’ copies in the last 7 days are not checked.',
-                'سجل النسخ شغال محلي بس (أوفلاين أو مش مسجل دخول) — مراجعناش نسخ زمايلك في آخر 7 أيام.',
-              )}
+              (copyLogError
+                ? t(
+                    `Could not load cloud copy log — using local log (teammates’ copies are not checked).`,
+                    `مقدرناش نحمّل سجل النسخ من السحابة — شغالين بالسجل المحلي (مراجعناش نسخ زمايلك).`,
+                  )
+                : t(
+                    'Copy guard is local (offline or signed out) — teammates’ copies in the last 7 days are not checked.',
+                    'سجل النسخ شغال محلي بس (أوفلاين أو مش مسجل دخول) — مراجعناش نسخ زمايلك في آخر 7 أيام.',
+                  ))}
           </span>
           {copyConflictWarning && (
             <button
